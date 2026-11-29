@@ -1,3 +1,6 @@
+"""
+Find NotImplementedError to fix all bugs
+"""
 # Imports
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
@@ -49,8 +52,8 @@ if len(sys.argv) > 1 and os.path.isfile(sys.argv[1]):
 else:
     open_mode = "Main Menu"
     playback_path = os.getcwd()
-open_mode = "Playback"
-playback_path = "Solar Fishing Lite.ahk"
+# open_mode = "Playback"
+# playback_path = "Solar Fishing Lite.ahk"
 # Other functions and classes
 def open_link(url):
     webbrowser.open(url)
@@ -275,7 +278,6 @@ elif sys.platform == "darwin":
                 Quartz.CGEventSourceSetLocalEventsSuppressionInterval(_QUARTZ_KEY_SOURCE, 0.0)
             except Exception:
                 print(traceback.format_exc())
-
         return _QUARTZ_KEY_SOURCE
 
     def get_scale_factor():
@@ -508,43 +510,60 @@ class MainGUI(tk.Tk):
         self.ahk_editor = AhkEditor(self)
         self.window_spy = WindowSpy(self)
         # Other Settings
-        if sys.platform == "darwin":
-            style = ttk.Style()
-            style.theme_use("clam")
-            style.configure("TNotebook.Tab", padding=(0, 0, 0, 0))
-        self.gui_color = "white"
-        self.color = "black"
+        style = ttk.Style()
+        style.theme_use("clam")
+        style.configure("TNotebook.Tab", padding=(0, 0, 0, 0))
+        self.background_color = "white"
+        self.foreground_color = "#777777"
+        self.text_color = "black"
         # TTK Notebook/TabView
         notebook = ttk.Notebook(self)
         notebook.place(x=10, y=5, width=650, height=650)
         self.overview_tab = ttk.Frame(notebook)
+        self.compatibility_tab = ttk.Frame(notebook)
         notebook.add(self.overview_tab, text="Overview")
+        notebook.add(self.compatibility_tab, text="Compatibility")
         # Build Tabs
         self.build_overview_tab()
+        self.build_compatibility_tab()
         self.update_style()
         self.mainloop()
     # Update Style
     def update_style(self):
         style = ttk.Style()
-        style.configure("TNotebook", background=self.gui_color)
-        style.configure("TFrame", background=self.gui_color)
-        style.configure("TNotebook.Tab", background=self.gui_color, foreground=self.color)
-        style.map("TNotebook.Tab", background=[ ("selected", self.gui_color), ("active", self.gui_color) ], foreground=[ ("selected", self.color), ("active", self.color) ])
-        style.configure("TCheckbutton", background=self.gui_color, foreground=self.color)
-        style.map("TCheckbutton", background=[ ("active", self.gui_color) ], foreground=[ ("active", self.color) ])
+        style.configure("TNotebook", background=self.background_color)
+        style.configure("TFrame", background=self.background_color, foreground=self.text_color)
+        style.configure("TNotebook.Tab", background=self.background_color, foreground=self.text_color)
+        style.map("TNotebook.Tab", background=[("selected", self.background_color), ("active", self.background_color)],
+                foreground=[("selected", self.text_color), ("active", self.text_color)])
+        style.configure("TCheckbutton", background=self.background_color, foreground=self.text_color)
+        style.map("TCheckbutton", background=[("active", self.background_color)],
+                foreground=[("active", self.text_color)])
+        style.configure("TLabelframe",
+                        background=self.background_color,
+                        foreground=self.text_color,
+                        bordercolor=self.text_color,
+                        lightcolor=self.text_color,
+                        darkcolor=self.text_color,
+                        relief="solid",
+                        borderwidth=1)
+        style.configure("TLabelframe.Label",
+                        background=self.background_color,
+                        foreground=self.text_color)
+        style.configure("Bordered.TFrame",
+                        background=self.background_color,
+                        bordercolor=self.text_color,   # black outline
+                        lightcolor=self.text_color,
+                        darkcolor=self.text_color,
+                        relief="solid",
+                        borderwidth=1)
     def build_overview_tab(self):
         tk.Label(self.overview_tab, text="Overview", font=("Segoe UI", 9, "bold")).place(x=10, y=10) # Compatibility Options 
-        compatibility_options = ttk.LabelFrame(self.overview_tab, text="Compatibility Options")
-        compatibility_options.place(x=10, y=30, width=300, height=150)
-        ttk.Checkbutton(compatibility_options, text="Option 1").place(x=20, y=10) 
-        ttk.Checkbutton(compatibility_options, text="Option 2").place(x=20, y=40) 
-        ttk.Checkbutton(compatibility_options, text="Option 3").place(x=20, y=70) 
-        ttk.Checkbutton(compatibility_options, text="Option 4").place(x=20, y=100) # AHK Tools 
         ahk_tools = ttk.LabelFrame(self.overview_tab, text="AHK Tools")
-        ahk_tools.place(x=320, y=30, width=300, height=150)
-        tk.Button(ahk_tools, text="AHK Visual Editor", command=self.ahk_editor.show).place(x=20, y=25, width=200) 
-        tk.Button(ahk_tools, text="AHK To Python", command=self.ahk_converter.show).place(x=20, y=60, width=200) 
-        tk.Button(ahk_tools, text="Window Spy", command=self.window_spy.show).place(x=20, y=95, width=200) 
+        ahk_tools.place(x=10, y=30, width=610, height=150)
+        tk.Button(ahk_tools, text="AHK Visual Editor", command=self.ahk_editor.show).place(x=20, y=25, width=200)
+        tk.Button(ahk_tools, text="AHK To Python", command=self.ahk_converter.show).place(x=20, y=60, width=200)
+        tk.Button(ahk_tools, text="Window Spy", command=self.window_spy.show).place(x=20, y=95, width=200)
         # Solar Automate Links 
         solar_links = ttk.LabelFrame(self.overview_tab, text="Solar Automate Links")
         solar_links.place(x=10, y=190, width=300, height=120)
@@ -578,516 +597,555 @@ class MainGUI(tk.Tk):
             text="Help Files",
             command=lambda: open_link("https://www.autohotkey.com/docs/v1/")
         ).place(x=20, y=10, width=240)
+    def build_compatibility_tab(self):
+        tk.Label(self.compatibility_tab, text="Compatibility", font=("Segoe UI", 9, "bold")).place(x=10, y=10) # Compatibility Options 
+        compatibility_options = ttk.LabelFrame(self.compatibility_tab, text="AHK Tools")
+        compatibility_options.place(x=10, y=30, width=610, height=150)
+        tk.Label(compatibility_options, text="$ in hotkeys").place(x=20, y=25)
+        combo_var = tk.StringVar()
+        combobox = ttk.Combobox(compatibility_options, state="readonly", values=("Allow", "Forbid"), textvariable=combo_var)
+        combobox.place(x=160, y=25, width=100)
+        tk.Label(compatibility_options, text="Allow =").place(x=20, y=55)
+        combo_var = tk.StringVar()
+        combobox2 = ttk.Combobox(compatibility_options, state="readonly", values=("Allow", "Forbid"), textvariable=combo_var)
+        combobox2.place(x=160, y=55, width=100)
 # AHK Editor
 class AhkEditor:
-    # Recorder tuning
-    MOVE_PIXEL_THRESHOLD = 8      # ignore jitter smaller than this
-    MOVE_MIN_INTERVAL = 0.05      # seconds between MouseMove samples
-    MIN_SLEEP_MS = 20             # do not emit Sleep for tiny gaps
-    MAX_SLEEP_MS = 60000
-    CLICK_TAP_MS = 220            # collapse Down+Up into a single Click
-    RECORD_ARM_DELAY = 0.25       # skip the Start Recording click
     def __init__(self, master):
         self.master = master
         self.window = tk.Toplevel(self.master)
-        self.window.title("AutoHotKey Script Editor")
-        self.window.geometry("800x600")
+        self.window.title("Script Editor")
+        self.window.geometry("800x550")
         self.window.protocol("WM_DELETE_WINDOW", self.hide)
-        # Current editor file
-        self.file_path = None
-        # Recorder state
-        self.is_recording = False
-        self.recorded_actions = []
-        self.recording_lock = threading.Lock()
-        self.recording_start_time = 0.0
-        self.last_action_time = 0.0
-        # Mouse recording state
-        self.last_mouse_position = None
-        self.last_mouse_move_time = 0.0
-        # Keyboard recording state
-        self.pressed_keys = set()
-        # Ignore the mouse click used to press Start Recording.
-        self.record_arm_time = 0.0
+        # Other Settings
+        self.editor_font = "Consolas" if sys.platform == "win32" else "Menlo"
+        # Per-tab state. Each entry: {frame, editor, scroll, path, tab_id, font_size}
+        self.tabs = []
+        self._zoom_size = 11
+        self._word_wrap_var = tk.BooleanVar(value=True)
         self.build_main_content()
-        # Start global keyboard listener
-        self.keyboard_listener = None
-        try:
-            self.keyboard_listener = keyboard.Listener(
-                on_press=self.on_press,
-                on_release=self.on_release
-            )
-            self.keyboard_listener.daemon = True
-            self.keyboard_listener.start()
-        except Exception as e:
-            print(f"Keyboard listener error: {e}")
-        # Start global mouse listener
-        self.mouse_listener = None
-        try:
-            self.mouse_listener = mouse.Listener(
-                on_move=self.on_move,
-                on_click=self.on_click,
-                on_scroll=self.on_scroll
-            )
-            self.mouse_listener.daemon = True
-            self.mouse_listener.start()
-        except Exception as e:
-            print(f"Mouse listener error: {e}")
         self.build_menu()
         self.hide()
+    # Show / hide
     def show(self):
         self.window.deiconify()
     def hide(self):
-        if getattr(self, "is_recording", False):
-            self.stop_recording()
         self.window.withdraw()
+    # Layout
     def build_main_content(self):
-        # Configure grid weights
-        self.window.grid_rowconfigure(0, weight=0)  # Top bar - fixed height
-        self.window.grid_rowconfigure(1, weight=1)  # Editor - takes remaining space
-        self.window.grid_columnconfigure(0, weight=1)
-        # Top Bar with content
-        self.top_bar = tk.LabelFrame(self.window, text="Top Bar", height=80)
-        self.top_bar.grid(row=0, column=0, padx=10, pady=(10, 5), sticky="ew")
-        self.top_bar.grid_propagate(False)
-        # Configure grid for self.top_bar
-        self.top_bar.grid_columnconfigure(0, weight=1)
-        self.top_bar.grid_columnconfigure(1, weight=0)
-        commands = ["Send", "Click", "Sleep", "MouseMove", "PixelSearch", "PixelGetColor", "MouseGetPos"]
-        self.current_command = ttk.Combobox(self.top_bar, values=commands)  # Specify master as self.top_bar
-        self.current_command.grid(row=0, column=0, sticky="ew")  # Only east-west
-        button = tk.Button(self.top_bar, text="Add", command=self.add_content)  # Specify master as self.top_bar
-        button.grid(row=0, column=1, sticky="ew")  # Only east-west
-        self.recording_button = tk.Button(self.top_bar, text="Start Recording", command=self.start_recording)  # Specify master as self.top_bar
-        self.recording_button.grid(row=0, column=2, sticky="ew")  # Only east-west
-        # Editor
-        editor = tk.LabelFrame(self.window, text="Editor")
-        editor.grid(row=1, column=0, sticky="nsew")
-        # Add a Text widget as the editor
-        self.text_editor = tk.Text(editor, wrap=tk.WORD)
-        self.text_editor.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
+        # Find bar (hidden by default). Created but not packed until needed.
+        self.find_bar = tk.Frame(self.window)
+        # Do not force a fixed height; let the contents determine it
+        # so the replace row can appear without clipping.
+        # self.find_bar.pack_propagate(False)
+        # self.find_bar.config(height=50)
+        # Notebook fills the area.
+        self.notebook = ttk.Notebook(self.window)
+        self.notebook.pack(side="top", fill="both", expand=True, padx=10, pady=5)
+        self.notebook.bind("<<NotebookTabChanged>>", self.switch_tabs)
+        # Status bar at the bottom: zoom amount and encoding.
+        self.status_bar = tk.Frame(self.window, relief="sunken", bd=1)
+        self.status_bar.pack(side="bottom", fill="x", padx=10, pady=(0, 5))
+        self.zoom_label = tk.Label(self.status_bar, text="Zoom: 100%", anchor="w", padx=8)
+        self.zoom_label.pack(side="left")
+        self.encoding_label = tk.Label(self.status_bar, text="UTF-8", anchor="e", padx=8)
+        self.encoding_label.pack(side="right")
+        # Create the first real tab plus the persistent "+" tab.
+        self.build_find_bar()
+        # Ensure find bar starts hidden.
+        self.find_bar.pack_forget()
+        self.add_editor_tab(title="Untitled")
+        self.add_plus_tab()
+        self._update_status_bar()
+    def build_find_bar(self):
+        # ---- Row 1: toggle, find entry, find next/prev, close ----
+        find_row = tk.Frame(self.find_bar)
+        find_row.pack(side="top", fill="x")
+        self.toggle_replace_button = tk.Button(
+            find_row, text="^", width=2, command=self.toggle_replace_row
+        )
+        self.toggle_replace_button.pack(side="left", padx=(0, 5))
+        # Close / nav buttons packed first from the right so the entry
+        # can expand into whatever space is left.
+        self.find_close_button = tk.Button(
+            find_row, text="x", width=2, command=self.hide_find_bar
+        )
+        self.find_close_button.pack(side="right", padx=(5, 0))
+        self.find_previous_button = tk.Button(
+            find_row, text="↑", width=2, command=self.find_previous
+        )
+        self.find_previous_button.pack(side="right")
+        self.find_next_button = tk.Button(
+            find_row, text="↓", width=2, command=self.find_next
+        )
+        self.find_next_button.pack(side="right")
+        # Entry stretches to fill the gap between the buttons.
+        self.find_entry = tk.Entry(find_row)
+        self.find_entry.pack(side="left", fill="x", expand=True, padx=5)
+        self.find_entry.bind("<Return>", lambda e: self.find_next())
+        self.find_entry.bind("<Escape>", lambda e: self.hide_find_bar())
+        # ---- Row 2: replace entry, replace, replace all ----
+        self.replace_row = tk.Frame(self.find_bar)
+        # Start hidden; shown only when Replace is requested or toggled.
+        # self.replace_row.pack(side="top", fill="x", pady=(5, 0))
+        # Spacer so the entry lines up with the find entry above it
+        # (accounts for the toggle button + its padding).
+        tk.Frame(self.replace_row, width=25).pack(side="left")
+        self.replace_all_button = tk.Button(
+            self.replace_row, text="Replace All", command=self.replace_all
+        )
+        self.replace_all_button.pack(side="right", padx=(5, 0))
+        self.replace_button = tk.Button(
+            self.replace_row, text="Replace", command=self.do_replace
+        )
+        self.replace_button.pack(side="right", padx=(5, 0))
+        self.replace_entry = tk.Entry(self.replace_row)
+        self.replace_entry.pack(side="left", fill="x", expand=True, padx=5)
+        self.replace_entry.bind("<Return>", lambda e: self.do_replace())
+    def add_editor_tab(self, title="Untitled", content="", file_path=None, encoding="UTF-8"):
+        """Create a new editor tab and select it."""
+        frame = ttk.Frame(self.notebook)
+        # Vertical scrollbar (always present).
+        vscroll = ttk.Scrollbar(frame, orient="vertical")
+        vscroll.pack(side="right", fill="y")
+        # Horizontal scrollbar (shown only when word wrap is disabled).
+        hscroll = ttk.Scrollbar(frame, orient="horizontal")
+        # Do not pack yet; packing is controlled by word-wrap state.
+        wrap_mode = tk.WORD if self._word_wrap_var.get() else tk.NONE
+        editor = tk.Text( frame, wrap=wrap_mode, yscrollcommand=vscroll.set, xscrollcommand=hscroll.set, bd=0, highlightthickness=0, relief="flat", undo=True, autoseparators=True, maxundo=-1, )
+        editor.configure(font=(self.editor_font, self._zoom_size))
+        vscroll.config(command=editor.yview)
+        hscroll.config(command=editor.xview)
+        # Show horizontal scrollbar only if word wrap is off.
+        if wrap_mode == tk.NONE:
+            hscroll.pack(side="bottom", fill="x")
+        editor.pack(side="left", fill="both", expand=True)
+        if content:
+            editor.insert("1.0", content)
+        # Insert before the "+" tab if it exists.
+        plus_index = self._plus_tab_index()
+        if plus_index is None:
+            self.notebook.add(frame, text=title)
+        else:
+            self.notebook.insert(plus_index, frame, text=title)
+        tab_info = {
+            "frame": frame,
+            "editor": editor,
+            "vscroll": vscroll,
+            "hscroll": hscroll,
+            "path": file_path,
+            "title": title,
+            "encoding": encoding,
+        }
+        self.tabs.append(tab_info)
+        self.notebook.select(frame)
+        editor.focus_set()
+        self._update_status_bar()
+        return tab_info
+
+    def add_plus_tab(self):
+        """Add the trailing '+' pseudo-tab."""
+        frame = ttk.Frame(self.notebook)
+        self.notebook.add(frame, text="+")
+        self._plus_frame = frame
+    def _plus_tab_index(self):
+        if not hasattr(self, "_plus_frame"):
+            return None
+
+        try:
+            return self.notebook.index(self._plus_frame)
+
+        except tk.TclError:
+            return None
+
+    # Tab switching
+    def switch_tabs(self, event):
+        selected = self.notebook.select()
+        if not selected:
+            return
+
+        tab_text = self.notebook.tab(selected, "text")
+        if tab_text == "+":
+            # Create a new real tab; selecting it will fire this event again.
+            self.add_editor_tab(title="Untitled")
+            return
+
+        # Update status bar (zoom + encoding) for the newly selected tab.
+        self._update_status_bar()
+    # Helpers for the current tab
+    def current_tab(self):
+        """Return the tab_info dict for the currently selected tab, or None."""
+        selected = self.notebook.select()
+        if not selected:
+            return None
+
+        for tab in self.tabs:
+            if str(tab["frame"]) == selected:
+                return tab
+
+        return None
+
+    @property
+    def text_editor(self):
+        """Convenience: the editor widget of the current tab (or None)."""
+        tab = self.current_tab()
+        return tab["editor"] if tab else None
+
+    def _set_tab_title(self, tab, title):
+        tab["title"] = title
+        self.notebook.tab(tab["frame"], text=title)
+    # Menu
     def build_menu(self):
         menubar = tk.Menu(self.window)
-        # File
+        # ---------------- File ----------------
         file_menu = tk.Menu(menubar, tearoff=False)
-        file_menu.add_command(label="New", command=self.new_file)
+        file_menu.add_command(label="New tab", command=self.new_file)
+        file_menu.add_command(label="New window", command=self.new_window)
         file_menu.add_command(label="Open", command=self.open_file)
+        file_menu.add_command(label="Open Recent", state="disabled")  # placeholder
+        file_menu.add_separator()
         file_menu.add_command(label="Save", command=self.save_file)
+        file_menu.add_command(label="Save as", command=self.save_file_as)
+        file_menu.add_command(label="Save all", command=self.save_all)
+        file_menu.add_separator()
+        file_menu.add_command(label="Close tab", command=self.close_tab)
+        file_menu.add_command(label="Exit", command=self.hide)
         menubar.add_cascade(label="File", menu=file_menu)
-        # Edit
+        # ---------------- Edit ----------------
         edit_menu = tk.Menu(menubar, tearoff=False)
-        edit_menu.add_command(label="Undo", command=self.text_editor.edit_undo)
-        edit_menu.add_command(label="Redo", command=self.text_editor.edit_redo)
+        edit_menu.add_command(label="Undo", command=self._undo)
+        edit_menu.add_command(label="Redo", command=self._redo)
         edit_menu.add_separator()
-        edit_menu.add_command(label="Cut", command=lambda: self.text_editor.event_generate("<<Cut>>"))
-        edit_menu.add_command(label="Copy", command=lambda: self.text_editor.event_generate("<<Copy>>"))
-        edit_menu.add_command(label="Paste", command=lambda: self.text_editor.event_generate("<<Paste>>"))
+        edit_menu.add_command(label="Cut", command=self._cut)
+        edit_menu.add_command(label="Copy", command=self._copy)
+        edit_menu.add_command(label="Paste", command=self._paste)
+        edit_menu.add_command(label="Delete", command=self._delete)
         edit_menu.add_separator()
         edit_menu.add_command(label="Find", command=self.find_text)
-        edit_menu.add_command(label="Find and Replace", command=self.find_and_replace)
+        edit_menu.add_command(label="Find Next", command=self.find_next)
+        edit_menu.add_command(label="Find Previous", command=self.find_previous)
+        edit_menu.add_command(label="Replace", command=self.find_and_replace)
+        edit_menu.add_separator()
+        edit_menu.add_command(label="Select All", command=self._select_all)
+        edit_menu.add_command(label="Advanced Settings", state="disabled")  # placeholder
         menubar.add_cascade(label="Edit", menu=edit_menu)
-        # View
+        # ---------------- View ----------------
         view_menu = tk.Menu(menubar, tearoff=False)
         view_menu.add_command(label="Zoom In", command=self.zoom_in)
         view_menu.add_command(label="Zoom Out", command=self.zoom_out)
         view_menu.add_command(label="Reset Zoom", command=self.reset_zoom)
+        view_menu.add_separator()
+        view_menu.add_checkbutton( label="Word Wrap", variable=self._word_wrap_var, command=self.toggle_word_wrap, )
         menubar.add_cascade(label="View", menu=view_menu)
+        # ---------------- Window ----------------
+        window_menu = tk.Menu(menubar, tearoff=False)
+        window_menu.add_command(label="New Window", command=self.new_window)
+        window_menu.add_command(label="Close Tab", command=self.close_tab)
+        menubar.add_cascade(label="Window", menu=window_menu)
+        # ---------------- Help ----------------
+        help_menu = tk.Menu(menubar, tearoff=False)
+        help_menu.add_command(label="About", command=self._show_about)
+        menubar.add_cascade(label="Help", menu=help_menu)
         self.window.config(menu=menubar)
-    def record_action(self, action_text, timestamp=None):
-        """
-        Add an action to the recording with the delay since the previous action.
-        This method is called by pynput listener threads, so it must not touch
-        Tkinter widgets directly.
-        """
-        if not self.is_recording or not action_text:
-            return
-
-        if timestamp is None:
-            timestamp = time.monotonic()
-        with self.recording_lock:
-            if not self.is_recording:
-                return
-
-            # First action starts from the recording start time.
-            if self.last_action_time <= 0:
-                self.last_action_time = self.recording_start_time
-            delay_ms = int(
-                max(0.0, timestamp - self.last_action_time) * 1000
-            )
-            self.last_action_time = timestamp
-            if delay_ms >= self.MIN_SLEEP_MS:
-                delay_ms = min(delay_ms, self.MAX_SLEEP_MS)
-                self.recorded_actions.append(f"Sleep, {delay_ms}")
-            self.recorded_actions.append(action_text)
-    def start_recording(self):
-        """
-        Start recording keyboard and mouse events.
-        The listeners run independently from Tkinter, so this method does not
-        contain a blocking loop.
-        """
-        if self.is_recording:
-            return
-
-        print("Macro Status: Recording...")
-        with self.recording_lock:
-            self.recorded_actions.clear()
-            self.pressed_keys.clear()
-            self.recording_start_time = time.monotonic()
-            self.last_action_time = self.recording_start_time
-            self.last_mouse_position = None
-            self.last_mouse_move_time = 0.0
-            # Ignore the click that pressed the recording button.
-            self.record_arm_time = (
-                self.recording_start_time + self.RECORD_ARM_DELAY
-            )
-            self.is_recording = True
-        self.recording_button.config(
-            text="Stop Recording",
-            command=self.stop_recording
-        )
-    def stop_recording(self):
-        """
-        Stop recording and insert the recorded actions into the editor.
-        """
-        if not self.is_recording:
-            return
-
-        print("Macro Status: Recording stopped.")
-        with self.recording_lock:
-            self.is_recording = False
-            # Release any keys that were still held when recording stopped.
-            for key_name in list(self.pressed_keys):
-                self.recorded_actions.append(
-                    f"Send, {{{key_name} up}}"
-                )
-            self.pressed_keys.clear()
-            # Copy the result so the listener threads cannot modify the list
-            # while we are inserting it into the editor.
-            actions = list(self.recorded_actions)
-            self.recorded_actions.clear()
-        self.recording_button.config(
-            text="Start Recording",
-            command=self.start_recording
-        )
-        if actions:
-            # Tkinter operations must happen on the Tkinter thread.
-            self.window.after(
-                0,
-                lambda: self._insert_recorded_actions(actions)
-            )
-    def _insert_recorded_actions(self, actions):
-        """Insert a completed recording into the Text widget."""
-        if not actions:
-            return
-
-        current_text = self.text_editor.get("1.0", "end-1c")
-        if current_text.strip():
-            self.text_editor.insert("end-1c", "\n")
-        self.text_editor.insert("end-1c", "\n".join(actions))
-        self.text_editor.see("end")
-        self.text_editor.focus_set()
-    def _key_to_ahk(self, key):
-        """Convert a pynput key into an AHK Send key name."""
-        try:
-            if hasattr(key, "char") and key.char is not None:
-                char = key.char
-                if char == " ":
-                    return "Space"
-
-                if char in {"\r", "\n"}:
-                    return "Enter"
-
-                return char
-
-            name = str(key).replace("Key.", "")
-            aliases = {
-                "space": "Space",
-                "enter": "Enter",
-                "return": "Enter",
-                "tab": "Tab",
-                "esc": "Escape",
-                "escape": "Escape",
-                "backspace": "Backspace",
-                "delete": "Delete",
-                "shift": "Shift",
-                "shift_l": "LShift",
-                "shift_r": "RShift",
-                "ctrl": "Ctrl",
-                "ctrl_l": "LCtrl",
-                "ctrl_r": "RCtrl",
-                "control": "Ctrl",
-                "alt": "Alt",
-                "alt_l": "LAlt",
-                "alt_r": "RAlt",
-                "cmd": "LWin",
-                "cmd_l": "LWin",
-                "cmd_r": "RWin",
-                "up": "Up",
-                "down": "Down",
-                "left": "Left",
-                "right": "Right",
-                "home": "Home",
-                "end": "End",
-                "insert": "Insert",
-                "page_up": "PgUp",
-                "page_down": "PgDn",
-                "caps_lock": "CapsLock",
-                "num_lock": "NumLock",
-                "scroll_lock": "ScrollLock",
-            }
-            if name.lower() in aliases:
-                return aliases[name.lower()]
-
-            # F1-F24
-            if name.lower().startswith("f") and name[1:].isdigit():
-                return name.upper()
-
-            return name
-
-        except Exception:
-            return None
-
-    def on_press(self, key):
-        """Record keyboard press events."""
-        if not self.is_recording:
-            return
-
-        now = time.monotonic()
-        # Don't record anything during the arming period.
-        if now < self.record_arm_time:
-            return
-
-        key_name = self._key_to_ahk(key)
-        if not key_name:
-            return
-
-        with self.recording_lock:
-            # Prevent repeated key-down events from key auto-repeat.
-            if key_name in self.pressed_keys:
-                return
-
-            self.pressed_keys.add(key_name)
-        # Modifier keys and other held keys need a down event.
-        self.record_action(
-            f"Send, {{{key_name} down}}",
-            timestamp=now
-        )
-    def on_release(self, key):
-        """Record keyboard release events."""
-        if not self.is_recording:
-            return
-
-        now = time.monotonic()
-        if now < self.record_arm_time:
-            return
-
-        key_name = self._key_to_ahk(key)
-        if not key_name:
-            return
-
-        with self.recording_lock:
-            if key_name not in self.pressed_keys:
-                return
-
-            self.pressed_keys.remove(key_name)
-        self.record_action(
-            f"Send, {{{key_name} up}}",
-            timestamp=now
-        )
-    def on_move(self, x, y):
-        """Record significant mouse movement."""
-        if not self.is_recording:
-            return
-
-        now = time.monotonic()
-        if now < self.record_arm_time:
-            return
-
-        with self.recording_lock:
-            if self.last_mouse_position is not None:
-                last_x, last_y = self.last_mouse_position
-                distance = math.hypot(
-                    x - last_x,
-                    y - last_y
-                )
-                # Ignore tiny mouse jitter.
-                if distance < self.MOVE_PIXEL_THRESHOLD:
-                    return
-
-            # Limit mouse-move recording frequency.
-            if (
-                self.last_mouse_move_time > 0
-                and now - self.last_mouse_move_time < self.MOVE_MIN_INTERVAL
-            ):
-                self.last_mouse_position = (x, y)
-                return
-
-            self.last_mouse_position = (x, y)
-            self.last_mouse_move_time = now
-        self.record_action(
-            f"MouseMove, {round(x)}, {round(y)}",
-            timestamp=now
-        )
-    def on_click(self, x, y, button, pressed):
-        """Record mouse button presses and releases."""
-        if not self.is_recording:
-            return
-
-        now = time.monotonic()
-        if now < self.record_arm_time:
-            return
-
-        button_name = str(button).replace("Button.", "").lower()
-        button_map = {
-            "left": "Left",
-            "right": "Right",
-            "middle": "Middle",
-        }
-        ahk_button = button_map.get(button_name)
-        if ahk_button is None:
-            return
-
-        action = "Down" if pressed else "Up"
-        self.record_action(
-            f"Click, {round(x)}, {round(y)}, {action} {ahk_button}",
-            timestamp=now
-        )
-    def on_scroll(self, x, y, dx, dy):
-        """Record mouse-wheel events."""
-        if not self.is_recording:
-            return
-
-        now = time.monotonic()
-        if now < self.record_arm_time:
-            return
-
-        # AHK-compatible wheel commands.
-        if dy > 0:
-            action = "Send, {WheelUp}"
-        elif dy < 0:
-            action = "Send, {WheelDown}"
-        else:
-            return
-
-        self.record_action(
-            action,
-            timestamp=now
-        )
+    # File actions
     def new_file(self):
-        """Clear the editor and start a new unsaved AHK script."""
-        if self.is_recording:
-            self.stop_recording()
-        self.text_editor.delete("1.0", tk.END)
-        self.file_path = None
-        self.window.title("AutoHotKey Script Editor")
+        self.add_editor_tab(title="Untitled")
+    def new_window(self):
+        # Opens another independent editor window on the same master.
+        AhkEditor(self.master)
     def open_file(self):
-        """Open an AHK script into the editor."""
-        if self.is_recording:
-            self.stop_recording()
-        file_path = filedialog.askopenfilename(
-            parent=self.window,
-            title="Open AutoHotKey Script",
-            filetypes=[
-                ("AutoHotKey Scripts", "*.ahk"),
-                ("Text Files", "*.txt"),
-                ("All Files", "*.*")
-            ]
-        )
+        file_path = filedialog.askopenfilename( parent=self.window, title="Open AutoHotKey Script", filetypes=[ ("AutoHotKey Scripts", "*.ahk"), ("Text Files", "*.txt"), ("All Files", "*.*"), ], )
         if not file_path:
             return
 
         try:
             with open(file_path, "r", encoding="utf-8-sig") as file:
                 content = file.read()
+            encoding = "UTF-8"
         except UnicodeDecodeError:
             try:
                 with open(file_path, "r", encoding="cp1252") as file:
                     content = file.read()
+                encoding = "CP1252"
             except Exception as e:
-                messagebox.showerror(
-                    "Open File",
-                    f"Could not open the file:\n\n{e}",
-                    parent=self.window
-                )
+                messagebox.showerror( "Open File", f"Could not open the file:\n\n{e}", parent=self.window, )
                 return
 
         except Exception as e:
-            messagebox.showerror(
-                "Open File",
-                f"Could not open the file:\n\n{e}",
-                parent=self.window
-            )
+            messagebox.showerror( "Open File", f"Could not open the file:\n\n{e}", parent=self.window, )
             return
 
-        self.text_editor.delete("1.0", tk.END)
-        self.text_editor.insert("1.0", content)
-        self.file_path = file_path
-        self.window.title(
-            f"AutoHotKey Script Editor - {os.path.basename(file_path)}"
-        )
-        self.text_editor.focus_set()
-    def save_file(self):
-        """Save the current editor contents to an AHK file."""
-        if self.is_recording:
-            self.stop_recording()
-        file_path = self.file_path
-        # If this is a new/unsaved document, ask where to save it.
-        if not file_path:
-            file_path = filedialog.asksaveasfilename(
-                parent=self.window,
-                title="Save AutoHotKey Script",
-                defaultextension=".ahk",
-                filetypes=[
-                    ("AutoHotKey Scripts", "*.ahk"),
-                    ("Text Files", "*.txt"),
-                    ("All Files", "*.*")
-                ]
-            )
+        title = os.path.basename(file_path)
+        self.add_editor_tab(title=title, content=content, file_path=file_path, encoding=encoding)
+    def _save_tab(self, tab, force_dialog=False):
+        """Save a single tab. Returns True on success."""
+        file_path = tab["path"]
+        if not file_path or force_dialog:
+            file_path = filedialog.asksaveasfilename( parent=self.window, title="Save AutoHotKey Script", defaultextension=".ahk", filetypes=[ ("AutoHotKey Scripts", "*.ahk"), ("Text Files", "*.txt"), ("All Files", "*.*"), ], )
             if not file_path:
-                return
+                return False
 
         try:
-            content = self.text_editor.get("1.0", "end-1c")
+            content = tab["editor"].get("1.0", "end-1c")
             with open(file_path, "w", encoding="utf-8") as file:
                 file.write(content)
-            self.file_path = file_path
-            self.window.title(
-                f"AutoHotKey Script Editor - {os.path.basename(file_path)}"
-            )
         except Exception as e:
-            messagebox.showerror(
-                "Save File",
-                f"Could not save the file:\n\n{e}",
-                parent=self.window
-            )
-    def find_text(self):
-        pass
+            messagebox.showerror( "Save File", f"Could not save the file:\n\n{e}", parent=self.window, )
+            return False
 
-    def find_and_replace(self):
-        pass
+        tab["path"] = file_path
+        self._set_tab_title(tab, os.path.basename(file_path))
+        tab["encoding"] = "UTF-8"
+        self._update_status_bar()
+        return True
 
-    def zoom_in(self):
-        pass
-
-    def zoom_out(self):
-        pass
-
-    def reset_zoom(self):
-        pass
-
-    def add_content(self, selected2=0):
-        if selected2 == 0:
-            selected = self.current_command.get()
-        else:
-            selected = selected2
-        if not selected:
+    def save_file(self):
+        tab = self.current_tab()
+        if tab:
+            self._save_tab(tab)
+    def save_file_as(self):
+        tab = self.current_tab()
+        if tab:
+            self._save_tab(tab, force_dialog=True)
+    def save_all(self):
+        for tab in self.tabs:
+            if tab["path"]:
+                self._save_tab(tab)
+            else:
+                # Only prompt for tabs that actually have content.
+                if tab["editor"].get("1.0", "end-1c").strip():
+                    self._save_tab(tab, force_dialog=True)
+    def close_tab(self):
+        tab = self.current_tab()
+        if not tab:
+            # No real editor tab is selected (e.g. the "+" tab). Nothing to close.
             return
 
-        last_line = self.text_editor.get("end-1c linestart", "end-1c")
-        if last_line.strip():
-            self.text_editor.insert(tk.END, "\n" + selected)
+        try:
+            self.tabs.remove(tab)
+            self.notebook.forget(tab["frame"])
+            tab["frame"].destroy()
+        except Exception:
+            # Defensive: still try to keep the UI consistent.
+            pass
+
+        # After closing, if no real tabs remain, the "+" tab is still present.
+        # The user can click "+" to create a new one. This makes closing the
+        # initial/empty tab visibly do something instead of instantly recreating it.
+        # (Previously the auto-recreate made Close Tab appear to do nothing # when no file had been opened yet.)
+    # Find / Replace bar
+    def show_find_bar(self, replace=False):
+        """Show the find bar (optionally with the replace row visible)."""
+        if not self.find_bar.winfo_ismapped():
+            self.find_bar.pack(side="top", fill="x", padx=10, pady=(5, 0), before=self.notebook)
+        if replace:
+            if not self.replace_row.winfo_ismapped():
+                self.replace_row.pack(side="top", fill="x", pady=(5, 0))
+            self.toggle_replace_button.config(text="v")
         else:
-            self.text_editor.insert("end-1c", selected)
-        self.text_editor.focus_set()
+            self.replace_row.pack_forget()
+            self.toggle_replace_button.config(text="^")
+        self.find_entry.focus_set()
+        self.find_entry.selection_range(0, tk.END)
+        self.find_entry.icursor(tk.END)
+    def hide_find_bar(self):
+        self.find_bar.pack_forget()
+        # Return focus to the editor if possible.
+        e = self.text_editor
+        if e:
+            e.focus_set()
+    def toggle_replace_row(self):
+        if self.replace_row.winfo_ismapped():
+            self.replace_row.pack_forget()
+            self.toggle_replace_button.config(text="^")
+        else:
+            self.replace_row.pack(side="top", fill="x", pady=(5, 0))
+            self.toggle_replace_button.config(text="v")
+            self.replace_entry.focus_set()
+    def find_next(self, event=None):
+        editor = self.text_editor
+        if not editor:
+            return "break"
+
+        query = self.find_entry.get()
+        if not query:
+            return "break"
+
+        start = editor.index("insert")
+        # Search forward from the current insert position.
+        pos = editor.search(query, start, stopindex="end", nocase=True)
+        if not pos:
+            # Wrap around.
+            pos = editor.search(query, "1.0", stopindex=start, nocase=True)
+        if pos:
+            end = f"{pos}+{len(query)}c"
+            editor.tag_remove("sel", "1.0", "end")
+            editor.tag_add("sel", pos, end)
+            editor.mark_set("insert", end)
+            editor.see(pos)
+            editor.focus_set()
+        else:
+            messagebox.showinfo("Find", f"Cannot find \"{query}\"", parent=self.window)
+        return "break"
+
+    def find_previous(self, event=None):
+        editor = self.text_editor
+        if not editor:
+            return "break"
+
+        query = self.find_entry.get()
+        if not query:
+            return "break"
+
+        start = editor.index("insert")
+        # Search backward.
+        pos = editor.search(query, start, stopindex="1.0", backwards=True, nocase=True)
+        if not pos:
+            # Wrap around.
+            pos = editor.search(query, "end", stopindex=start, backwards=True, nocase=True)
+        if pos:
+            end = f"{pos}+{len(query)}c"
+            editor.tag_remove("sel", "1.0", "end")
+            editor.tag_add("sel", pos, end)
+            editor.mark_set("insert", pos)
+            editor.see(pos)
+            editor.focus_set()
+        else:
+            messagebox.showinfo("Find", f"Cannot find \"{query}\"", parent=self.window)
+        return "break"
+
+    def do_replace(self, event=None):
+        editor = self.text_editor
+        if not editor:
+            return
+
+        query = self.find_entry.get()
+        replacement = self.replace_entry.get()
+        if not query:
+            return
+
+        # If the current selection matches the query, replace it.
+        try:
+            sel_start = editor.index("sel.first")
+            sel_end = editor.index("sel.last")
+            selected = editor.get(sel_start, sel_end)
+            if selected.lower() == query.lower():  # nocase match
+                editor.delete(sel_start, sel_end)
+                editor.insert(sel_start, replacement)
+                # Move insert after the replacement so find_next continues.
+                editor.mark_set("insert", f"{sel_start}+{len(replacement)}c")
+        except tk.TclError:
+            pass  # no selection
+
+        # Always advance to the next match.
+        self.find_next()
+    def replace_all(self):
+        editor = self.text_editor
+        if not editor:
+            return
+
+        query = self.find_entry.get()
+        replacement = self.replace_entry.get()
+        if not query:
+            return
+
+        content = editor.get("1.0", "end-1c")
+        # Case-insensitive replace all.
+        import re
+        pattern = re.compile(re.escape(query), re.IGNORECASE)
+        new_content, count = pattern.subn(replacement, content)
+        if count:
+            editor.delete("1.0", "end")
+            editor.insert("1.0", new_content)
+            messagebox.showinfo("Replace All", f"Replaced {count} occurrence(s).", parent=self.window)
+        else:
+            messagebox.showinfo("Replace All", f"Cannot find \"{query}\"", parent=self.window)
+    # Edit menu actions for Find / Replace
+    def find_text(self):
+        self.show_find_bar(replace=False)
+    def find_and_replace(self):
+        self.show_find_bar(replace=True)
+    def _undo(self):
+        e = self.text_editor
+        if e:
+            try:
+                e.edit_undo()
+            except tk.TclError:
+                pass
+
+    def _redo(self):
+        e = self.text_editor
+        if e:
+            try:
+                e.edit_redo()
+            except tk.TclError:
+                pass
+
+    def _cut(self):
+        e = self.text_editor
+        if e:
+            e.event_generate("<<Cut>>")
+    def _copy(self):
+        e = self.text_editor
+        if e:
+            e.event_generate("<<Copy>>")
+    def _paste(self):
+        e = self.text_editor
+        if e:
+            e.event_generate("<<Paste>>")
+    def _delete(self):
+        e = self.text_editor
+        if e:
+            if e.tag_ranges("sel"):
+                e.delete("sel.first", "sel.last")
+    def _select_all(self):
+        e = self.text_editor
+        if e:
+            e.tag_add("sel", "1.0", "end-1c")
+            e.mark_set("insert", "1.0")
+            e.see("insert")
+    # View actions
+    def toggle_word_wrap(self):
+        wrap = tk.WORD if self._word_wrap_var.get() else tk.NONE
+        for tab in self.tabs:
+            tab["editor"].configure(wrap=wrap)
+            hscroll = tab.get("hscroll")
+            if hscroll is None:
+                continue
+
+            if wrap == tk.NONE:
+                if not hscroll.winfo_ismapped():
+                    hscroll.pack(side="bottom", fill="x", before=tab["editor"])
+            else:
+                hscroll.pack_forget()
+    def _apply_font_size(self):
+        for tab in self.tabs:
+            tab["editor"].configure(font=(self.editor_font, self._zoom_size))
+        self._update_status_bar()
+    def _update_status_bar(self):
+        """Refresh the zoom and encoding labels in the status bar."""
+        if not hasattr(self, "zoom_label"):
+            return
+
+        # Zoom as a percentage of the default 11pt size.
+        pct = int(round(self._zoom_size / 11 * 100))
+        self.zoom_label.config(text=f"Zoom: {pct}%")
+        tab = self.current_tab()
+        enc = tab.get("encoding", "UTF-8") if tab else "UTF-8"
+        self.encoding_label.config(text=enc)
+    def zoom_in(self):
+        if self._zoom_size < 48:
+            self._zoom_size += 1
+            self._apply_font_size()
+    def zoom_out(self):
+        if self._zoom_size > 6:
+            self._zoom_size -= 1
+            self._apply_font_size()
+    def reset_zoom(self):
+        self._zoom_size = 11
+        self._apply_font_size()
+    def _show_about(self):
+        messagebox.showinfo("About", "AutoHotKey Script Editor\nA lightweight tkinter-based editor.", parent=self.window)
 # AHK to Python converter
 class Ahk2Py:
     def __init__(self, master):
@@ -1118,24 +1176,7 @@ class Ahk2Py:
         self.window.grid_columnconfigure(0, weight=1)
     def ahk_to_py(self):
         """Bundle playback.py with the selected AHK script."""
-        playback_path = os.path.join(RESOURCES_PATH, "playback.py")
-        # Load the AHK script.
-        with open(self.script_location.get(), "r", encoding="utf-8") as file:
-            ahk_script = file.read()
-        # Load the Solar Automate playback runtime.
-        with open(playback_path, "r", encoding="utf-8") as file:
-            playback_lines = file.readlines()
-        # Split playback.py around the selected insertion point.
-        runtime_start = playback_lines[:502]
-        runtime_end = playback_lines[502:]
-        # Build the generated Python file.
-        with open(self.output_directory.get(), "w", encoding="utf-8") as outfile:
-            outfile.writelines(runtime_start)
-            outfile.write("\n\n")
-            outfile.write(f"script = {ahk_script!r}\n")
-            outfile.write("\n\n")
-            outfile.writelines(runtime_end)
-        return
+        raise NotImplementedError("Ahk2Py is temporarily removed")
 
 # AHK's Window Spy
 class WindowSpy:
@@ -1159,16 +1200,13 @@ class WindowSpy:
         self.window.grid_rowconfigure(0, weight=0)
         self.window.grid_rowconfigure(1, weight=1)
         self.window.grid_columnconfigure(0, weight=1)
-
 # Status Overlay
 class StatusOverlay:
     """Encapsulates the text-based status overlay (v1 → v3 refactor)."""
-
     def __init__(self, parent_app):
         self.parent_app = parent_app
         self.window = None
         self.labels = {}
-
     def init_window(self):
         """Create and initialize the overlay window."""
         if self.window and self.window.winfo_exists():
@@ -1176,14 +1214,11 @@ class StatusOverlay:
 
         self.window = tk.Toplevel(self.parent_app)
         self.window.title("Status Overlay")
-
         # Position (Top-Left Like V1)
         self.window.geometry(f"260x200+20+40")
-
         # General settings for Windows and macOS compatibility
         self.window.attributes("-topmost", True)
         self.window.configure(bg="black")
-
         # Disable Interaction On Windows (Same Intent As V1)
         if sys.platform == "win32":
             try:
@@ -1193,7 +1228,6 @@ class StatusOverlay:
 
         # Grid Config
         self.window.grid_columnconfigure(0, weight=1)
-
         # Title
         title = tk.Label(
             self.window,
@@ -1203,7 +1237,6 @@ class StatusOverlay:
             font=("Segoe UI", 12, "bold")
         )
         title.grid(row=0, column=0, pady=(8, 2), sticky="n")
-
         # Create 7 Status Lines (Changed From 5 To 7)
         for row in range(1, 8):
             lbl = tk.Label(
@@ -1215,7 +1248,6 @@ class StatusOverlay:
             )
             lbl.grid(row=row, column=0, sticky="n")
             self.labels[row] = lbl
-
     # Lifecycle
     def show(self):
         """Show the overlay."""
@@ -1223,21 +1255,17 @@ class StatusOverlay:
         if self.window and self.window.winfo_exists():
             self.window.deiconify()
             self.window.lift()
-
     def hide(self):
         """Hide the overlay."""
         if self.window and self.window.winfo_exists():
             self.window.withdraw()
-
     def destroy(self):
         """Destroy overlay completely."""
         if self.window and self.window.winfo_exists():
             self.window.destroy()
         self.window = None
         self.labels.clear()
-
     # Content Control
-
     def set_line(self, text, row=1):
         """Set text for a specific row (like ToolTip)."""
         if not self.window or not self.window.winfo_exists():
@@ -1249,9 +1277,7 @@ class StatusOverlay:
 
         def _update():
             lbl.config(text=text)
-
         lbl.after(0, _update)
-
     def clear(self):
         """Clear all lines."""
         if not self.window or not self.window.winfo_exists():
@@ -1260,9 +1286,7 @@ class StatusOverlay:
         def _clear():
             for lbl in self.labels.values():
                 lbl.config(text="")
-
         self.window.after(0, _clear)
-
 # AHK playback
 class Playback(tk.Tk):
     def __init__(self, playback_path):
@@ -1283,16 +1307,13 @@ class Playback(tk.Tk):
             def open_document_handler(*args):
                 # args is a tuple of str paths -> convert to list
                 file_paths = list(args)
-
                 # Only handle the first file (most common case), or loop if you
                 # really want to process every dropped file:
                 if file_paths:
                     playback_path = file_paths[0]
-
                     with open(playback_path, "r", encoding="utf-8-sig") as f:
                         self.script_text = f.read()
                     self.script = self.script_text.splitlines()
-
             self.createcommand("::tk::mac::OpenDocument", open_document_handler)
         else:
             with open(playback_path, "r", encoding="utf-8-sig") as f:
@@ -1439,6 +1460,7 @@ class Playback(tk.Tk):
                         time.sleep(0.001)
                         last_skip_function_condition = skip_function_condition
                         continue
+
             if debug == True:
                 print("Processing: ", _script[line_count])
             # Hashtag commands
@@ -1457,10 +1479,8 @@ class Playback(tk.Tk):
 
             # Loop, Files, Directory
             loop_files_pattern = r'(?mi)^\s*Loop\s*,\s*Files\s*,\s*(.*?)(?:\s*,\s*([^{]*?))?\s*\{'
-
             is_loop_files = re.match(loop_files_pattern, current_line)
             brace_next_line = False
-
             if not is_loop_files:
                 is_loop_files = re.match(loop_files_pattern, f"{current_line} {next_line}")
                 brace_next_line = bool(is_loop_files)
@@ -1547,15 +1567,20 @@ class Playback(tk.Tk):
                         """Coerce an AHK operand to a number: blank/unset/non-numeric -> 0."""
                         if v is None:
                             return 0.0
+
                         if isinstance(v, bool):
                             return float(int(v))
+
                         if isinstance(v, (int, float)):
                             return float(v)
+
                         s = str(v).strip()
                         if s == "":
                             return 0.0
+
                         try:
                             return float(s)
+
                         except (TypeError, ValueError):
                             # AHK v1 numeric conversion of a non-numeric string
                             # yields 0, not an error.
@@ -1564,7 +1589,6 @@ class Playback(tk.Tk):
                     current_value = self.local_variables.get(variable_name, "")
                     left = _ahk_num(current_value)
                     right = _ahk_num(variable_value)
-
                     if operator == '+=':
                         result = left + right
                     elif operator == '-=':
@@ -1577,15 +1601,15 @@ class Playback(tk.Tk):
                             # raises an error in expression mode; keep the
                             # original behavior so bad scripts still surface.
                             raise ZeroDivisionError(
+
                                 f"Division by zero in {variable_name} /= {right}"
                             )
-
                         result = left / right
                     else:
                         raise RuntimeError(
+
                             f"Unsupported assignment operator: {operator}"
                         )
-
                     # Preserve integer results when both operands were integers
                     # (or integer-looking strings). `+= 1` on an int stays int,
                     # matching AHK v1's integer arithmetic.
@@ -1605,7 +1629,6 @@ class Playback(tk.Tk):
                     )
                     if left_is_int and right_is_int and result.is_integer():
                         result = int(result)
-
                     self.local_variables[variable_name] = result
             # VariableName .= Value
             # AHK v1: same as Var := Var . Value (expression).
@@ -1688,6 +1711,7 @@ class Playback(tk.Tk):
                     self.status_overlay.set_line(self.handle_variable(arguments[1]), row=int(arguments[4])-4)
                 except Exception as e:
                     pass
+
             if processed_line.startswith("send"):
                 self._cmd_send(current_line)
             if processed_line.startswith("click"):
@@ -1715,6 +1739,9 @@ class Playback(tk.Tk):
             # WinActivate, Window
             if processed_line.startswith("winactivate"):
                 self.cmd_winactivate(current_line)
+            # WinGetActiveTitle, Window
+            if processed_line.startswith("winactivate"):
+                self.cmd_wingetactivetitle(current_line)
             # WinGetPos, OutX, OutY, OutWidth, OutHeight [, WinTitle]
             if processed_line.startswith("wingetpos"):
                 self.cmd_wingetpos(current_line)
@@ -1914,6 +1941,7 @@ class Playback(tk.Tk):
                         self.gui_place_info[v] = {"x": place_x, "y": place_y}
                 except tk.TclError:
                     pass
+
             # Gui, Add, Edit
             if arguments[2] == "Edit":
                 entry_var = tk.StringVar(value="")
@@ -2047,7 +2075,7 @@ class Playback(tk.Tk):
     def build_builtin_functions(self):
         def LTrim(string, trim=" "):
             return string.lstrip(trim)
-        
+
         def RTrim(string, trim=" "):
             return string.rstrip(trim)
 
@@ -2101,12 +2129,10 @@ class Playback(tk.Tk):
             Returns 1 if the key/button is down, 0 otherwise.
             Mode "P" requests physical state (identical to default here).
             Mode "T" is not supported (returns 0 like AHK when no hook is present).
-
             Supports mouse buttons (LButton/RButton/MButton) and the
             modifier keys (Shift/Ctrl/Alt/Win) on all three platforms.
             """
             key_l = str(key).strip().lower()
-
             # --- Resolve the key to a canonical name -----------------------------
             mouse_map = {
                 "lbutton": "left",  "left":  "left",  "lb": "left",
@@ -2146,16 +2172,13 @@ class Playback(tk.Tk):
                 "alt":    ("Alt_L", "Alt_R"), "lalt": ("Alt_L",), "ralt": ("Alt_R",),
                 "win":    ("Super_L", "Super_R"), "lwin": ("Super_L",), "rwin": ("Super_R",),
             }
-
             is_mouse = key_l in mouse_map
             is_kb    = key_l in keyboard_vk
-
             if not (is_mouse or is_kb):
                 # Unknown key: match AHK by returning 0 rather than raising.
                 return 0
 
             btn = mouse_map.get(key_l)
-
             # --- 1. Trust our own tracked mouse state first ----------------------
             # This avoids the OS-query race between press and release of a
             # bot-injected click, and works even where OS queries are unavailable.
@@ -2194,7 +2217,6 @@ class Playback(tk.Tk):
                                 "Grant access in System Settings > Privacy & Security "
                                 "> Accessibility, then restart Solar Automate."
                             )
-
                     if not self._mac_ax_ok:
                         # We only know about our own held buttons (checked above).
                         return 0
@@ -2206,19 +2228,20 @@ class Playback(tk.Tk):
                             Quartz.kCGEventSourceStateCombinedSessionState, qbtn
                         )
                         return 1 if pressed else 0
+
                     else:
                         for kc in mac_kc.get(key_l, ()):
                             if Quartz.CGEventSourceKeyState(
                                 Quartz.kCGEventSourceStateCombinedSessionState, kc
                             ):
                                 return 1
+
                         return 0
 
                 elif sys.platform.startswith("linux"):
                     d = _get_xdisplay()
                     root = d.screen().root
                     pointer = root.query_pointer()
-
                     if is_mouse:
                         mask_map = {
                             "left":   X.Button1Mask,
@@ -2226,6 +2249,7 @@ class Playback(tk.Tk):
                             "right":  X.Button3Mask,
                         }
                         return 1 if (pointer.mask & mask_map[btn]) else 0
+
                     else:
                         # XQueryKeymap returns a bitmap of all keycodes currently down.
                         # Map keysym -> keycode, then test the corresponding bit.
@@ -2234,12 +2258,15 @@ class Playback(tk.Tk):
                             keysym = XK.string_to_keysym(ks_name)
                             if keysym == 0:
                                 continue
+
                             keycode = d.keysym_to_keycode(keysym)
                             if keycode == 0:
                                 continue
+
                             byte_i, bit_i = divmod(keycode, 8)
                             if keymap[byte_i] & (1 << bit_i):
                                 return 1
+
                         return 0
 
                 return 0
@@ -2280,17 +2307,14 @@ class Playback(tk.Tk):
 
             # Parse DLL and function name
             function_path = str(args[0]).replace("/", "\\")
-
             if "\\" in function_path:
                 dll_name, function_name = function_path.rsplit("\\", 1)
             else:
                 # AHK: DllFile may be omitted for User32, Kernel32, ComCtl32, Gdi32
                 function_name = function_path
                 dll_name = "user32"  # temporary default; resolved below
-
             if not dll_name.lower().endswith(".dll"):
                 dll_name += ".dll"
-
             # Restrict DLL loading to approved system libraries (Windows).
             allowed_dlls = {
                 "user32.dll",
@@ -2300,7 +2324,6 @@ class Playback(tk.Tk):
                 "shell32.dll",
                 "comctl32.dll",
             }
-
             if dll_name.lower() not in allowed_dlls:
                 # Treat as "DLL not found" the same way AHK does (ErrorLevel = -3)
                 self.local_variables["ErrorLevel"] = -3
@@ -2327,7 +2350,6 @@ class Playback(tk.Tk):
                 "uintp": ctypes.POINTER(ctypes.c_uint),
                 "ptrp": ctypes.POINTER(ctypes.c_void_p),
             }
-
             # Separate argument declarations from return type.
             params = list(args[1:])
             return_type = ctypes.c_int
@@ -2349,7 +2371,6 @@ class Playback(tk.Tk):
             # Load DLL (with AHK-style standard DLL search for unqualified names)
             if not hasattr(self, "_dll_cache"):
                 self._dll_cache = {}
-
             # If no DLL was specified, probe standard libraries
             if "\\" not in function_path:
                 found_dll = None
@@ -2364,14 +2385,15 @@ class Playback(tk.Tk):
                             if hasattr(dll_try, function_name + "W") and not hasattr(dll_try, function_name):
                                 function_name = function_name + "W"
                             break
+
                     except Exception:
                         continue
+
                 if found_dll:
                     dll_name = found_dll
                 else:
                     # Fall back to user32
                     dll_name = "user32.dll"
-
             # Attempt to load the DLL; AHK sets ErrorLevel = -3 on failure
             try:
                 if dll_name.lower() not in self._dll_cache:
@@ -2395,11 +2417,9 @@ class Playback(tk.Tk):
             # Parse arguments
             argtypes = []
             values = []
-
             for i in range(0, len(params), 2):
                 type_name = str(params[i]).lower()
                 value = params[i + 1]
-
                 # Normalize pointer suffixes
                 is_ptr = False
                 if type_name.endswith("p") or type_name.endswith("*"):
@@ -2407,17 +2427,14 @@ class Playback(tk.Tk):
                     base = type_name.rstrip("p*").lower()
                     if base in type_map:
                         type_name = base + "p" if base + "p" in type_map else "ptr"
-
                 if type_name not in type_map:
                     self.local_variables["ErrorLevel"] = -2
                     return 0
 
                 ctype = type_map[type_name]
                 argtypes.append(ctype)
-
                 if type_name == "str" and isinstance(value, str):
                     value = value.encode("mbcs")
-
                 # For pointer types, allocate a local buffer so the call doesn't crash
                 # (output values are not written back to AHK variables in this implementation)
                 if is_ptr and isinstance(value, (int, float)):
@@ -2431,7 +2448,6 @@ class Playback(tk.Tk):
                         values.append(ctypes.c_void_p(int(value) if value else 0))
                 else:
                     values.append(value)
-
             # Configure and invoke
             try:
                 function.argtypes = argtypes
@@ -2439,6 +2455,7 @@ class Playback(tk.Tk):
                 result = function(*values)
                 self.local_variables["ErrorLevel"] = 0
                 return result
+
             except Exception:
                 # Fatal exception during call (AHK would set a positive ErrorLevel)
                 self.local_variables["ErrorLevel"] = 1
@@ -2613,12 +2630,10 @@ class Playback(tk.Tk):
     def evaluate_condition(self, text, line=0):
         """
         Evaluate an AHK v1 IF condition and return a bool.
-
         Grammar (matches AHK v1 `if`):
             cond    := "not" cond | "!" cond | "(" cond ")" | comparison | truthy
             comparison := operand OP operand
             operand := quoted-string (with %Var%) | Func(...) | variable | literal
-
         OP is one of == != >= <= > < =, found outside quotes and function parens.
         AHK v1 semantics:
         - '=' and '==' are case-insensitive string equality in v1
@@ -2628,7 +2643,6 @@ class Playback(tk.Tk):
         - truthiness: "" and 0 are false, everything else true
         """
         s = "" if text is None else str(text).strip()
-
         negate = False
         while True:
             before = s
@@ -2637,11 +2651,14 @@ class Playback(tk.Tk):
                     negate = not negate
                     s = s[4:].lstrip()
                     continue
+
                 if s.startswith("!"):
                     negate = not negate
                     s = s[1:].lstrip()
                     continue
+
                 break
+
             s = self._if_strip_parens(s)
             if s == before:
                 break
@@ -2657,12 +2674,9 @@ class Playback(tk.Tk):
             # ---- 4. Bare value -> AHK truthiness ----
             value = self.handle_variable(s, line)
             result = self._if_truthy(value)
-
         return (not result) if negate else result
 
-
     # ---- internal helpers used only by evaluate_condition ---------------------
-
     def _if_strip_parens(self, s):
         """Strip wrapping ( ... ) pairs that enclose the whole string."""
         while len(s) >= 2 and s.startswith("(") and s.endswith(")"):
@@ -2674,9 +2688,11 @@ class Playback(tk.Tk):
                     if ch == quote:
                         quote = None
                     continue
+
                 if ch in "\"'":
                     quote = ch
                     continue
+
                 if ch == "(":
                     depth += 1
                 elif ch == ")":
@@ -2684,14 +2700,16 @@ class Playback(tk.Tk):
                     if depth == 0 and i != len(s) - 1:
                         wraps = False
                         break
+
                     if depth < 0:
                         wraps = False
                         break
+
             if not wraps or depth != 0:
                 break
+
             s = s[1:-1].strip()
         return s
-
 
     def _if_split_comparison(self, s):
         """
@@ -2708,18 +2726,22 @@ class Playback(tk.Tk):
                     quote = None
                 i += 1
                 continue
+
             if ch in "\"'":
                 quote = ch
                 i += 1
                 continue
+
             if ch == "(":
                 depth += 1
                 i += 1
                 continue
+
             if ch == ")":
                 depth -= 1
                 i += 1
                 continue
+
             if depth == 0:
                 for op in _IF_OPS:  # ordered longest-first so "==" beats "="
                     if s.startswith(op, i):
@@ -2727,10 +2749,11 @@ class Playback(tk.Tk):
                         right = s[i + len(op):].strip()
                         if left != "" and right != "":
                             return left, op, right
+
                         break
+
             i += 1
         return None
-
 
     def _if_resolve_operand(self, token, line=0):
         """
@@ -2741,89 +2764,114 @@ class Playback(tk.Tk):
         raw = "" if token is None else str(token).strip()
         if raw == "":
             return ""
+
         if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "\"'":
             inner = raw[1:-1]
             return _VAR_RE.sub(lambda m: self._var_string(m.group(1)), inner)
-        return self.handle_variable(raw, line)
 
+        return self.handle_variable(raw, line)
 
     def _if_truthy(self, value):
         """AHK v1: blank and 0 are false; everything else true."""
         if value is None or value is False:
             return False
+
         if value is True:
             return True
+
         if isinstance(value, (int, float)):
             return value != 0
+
         text = str(value).strip()
         if text == "" or text == "0":
             return False
+
         try:
             return float(text) != 0
+
         except (TypeError, ValueError):
             return True
-
 
     def _if_coerce(self, value):
         """Normalize for comparison: booleans -> 0/1, numeric strings -> numbers."""
         if value is None:
             return ""
+
         if isinstance(value, bool):
             return int(value)
+
         if isinstance(value, (int, float)):
             return value
+
         text = str(value).strip()
         if text == "":
             return ""
+
         lowered = text.lower()
         if lowered == "true":
             return 1
+
         if lowered == "false":
             return 0
+
         try:
             return int(text)
+
         except (TypeError, ValueError):
             pass
+
         try:
             return float(text)
+
         except (TypeError, ValueError):
             pass
-        return text
 
+        return text
 
     def _if_compare(self, left, right, operator):
         """AHK v1: numeric when both sides are numeric, else case-insensitive string."""
         left = self._if_coerce(left)
         right = self._if_coerce(right)
-
         if isinstance(left, (int, float)) and isinstance(right, (int, float)):
             if operator in ("=", "=="):
                 return left == right
+
             if operator == "!=":
                 return left != right
+
             if operator == ">":
                 return left > right
+
             if operator == "<":
                 return left < right
+
             if operator == ">=":
                 return left >= right
+
             if operator == "<=":
                 return left <= right
+
             raise ValueError(f"Unsupported operator: {operator}")
 
         ls, rs = str(left).lower(), str(right).lower()
         if operator in ("=", "=="):
             return ls == rs
+
         if operator == "!=":
             return ls != rs
+
         if operator == ">":
             return ls > rs
+
         if operator == "<":
             return ls < rs
+
         if operator == ">=":
             return ls >= rs
+
         if operator == "<=":
             return ls <= rs
+
         raise ValueError(f"Unsupported operator: {operator}")
 
     def cmd_if(self, start_line, condition, script=None):
@@ -2843,8 +2891,10 @@ class Playback(tk.Tk):
                 if stripped and not stripped.startswith(";"):
                     body_line = scan
                     break
+
             if body_line is None:
                 return start_line
+
             if condition:
                 # Execute just the body line.
                 self.execute_script(body_line - 1, body_line + 1, _script)
@@ -3153,21 +3203,20 @@ class Playback(tk.Tk):
     def handle_math(self, value, mode="auto"):
         """
         Unified math evaluator. `mode` selects behavior:
-
         "auto"     -> try single-op fast path, then expression eval (old handle_math)
         "number"   -> coerce to a number; unset/blank -> 0 (old _ahk_float / _to_number)
         "int"      -> same as "number" but return int (old _to_number(as_int=True))
         "expr"     -> full expression eval only (old _eval_math)
-
         Returns a float/int on success, or the original value unchanged if the
         expression is not safely evaluable (matches old handle_math behavior).
         """
         raw = "" if value is None else str(value).strip()
-
         if mode == "number":
             return self._to_number(raw, as_int=False)
+
         if mode == "int":
             return self._to_number(raw, as_int=True)
+
         if mode == "expr":
             return self._eval_math_expr(raw)
 
@@ -3182,10 +3231,13 @@ class Playback(tk.Tk):
             op = m.group(2)
             if op == "+":
                 return left + right
+
             if op == "-":
                 return left - right
+
             if op == "*":
                 return left * right
+
             if op == "/":
                 return left / right
 
@@ -3193,7 +3245,6 @@ class Playback(tk.Tk):
 
     def _to_number(self, token, as_int=False, _depth=0):
         """Coerce one operand to float/int. Unset/blank/non-numeric -> 0.
-
         _depth bounds recursive variable/expression expansion so a variable whose
         value refers to itself (directly or indirectly) cannot recurse forever.
         """
@@ -3208,6 +3259,7 @@ class Playback(tk.Tk):
         try:
             n = float(raw)
             return int(n) if as_int else n
+
         except (TypeError, ValueError):
             pass
 
@@ -3215,9 +3267,11 @@ class Playback(tk.Tk):
         resolved = self.handle_variable(raw)
         if resolved is None or resolved == "":
             return 0 if as_int else 0.0
+
         try:
             n = float(resolved)
             return int(n) if as_int else n
+
         except (TypeError, ValueError):
             pass
 
@@ -3226,6 +3280,7 @@ class Playback(tk.Tk):
         try:
             n = float(result)
             return int(n) if as_int else n
+
         except (TypeError, ValueError):
             return 0 if as_int else 0.0
 
@@ -3239,8 +3294,8 @@ class Playback(tk.Tk):
         original = "" if expr is None else str(expr)
         if _depth > 20:
             return original
-        expr = original
 
+        expr = original
         # Plain strings or bare identifiers (no operators / parens) must not be
         # coerced to 0. Only real expressions are evaluated.
         if not self._has_unquoted_math_operator(expr) and "(" not in expr and ")" not in expr:
@@ -3256,15 +3311,16 @@ class Playback(tk.Tk):
                 m.group(0), self.builtin_variables.get(m.group(0))
             )
             return str(self._to_number(found, _depth=_depth + 1)) if found is not None else "0"
+
         expr = _IDENT_RE.sub(repl_ident, expr)
         expr = expr.replace(" ", "")
-
         # Safety: only digits, operators, parentheses; no call-like "x(".
         if not _MATH_SAFE_RE.fullmatch(expr) or re.search(r"[\d)]\(", expr):
             return original  # return original unchanged (not the substituted form)
 
         try:
             return eval(expr, {"__builtins__": {}}, {})
+
         except Exception:
             return original
 
@@ -3331,7 +3387,6 @@ class Playback(tk.Tk):
     def handle_variable(self, value, line=0, scan_functions=True):
         """
         Single entry point for variable/string resolution.
-
         Modes (inferred from `value`):
         - Full function call "Func(args)"        -> handle_function (returns raw)
         - Pure "%Var%" or "%Var%..." string      -> expand, return string
@@ -3340,20 +3395,17 @@ class Playback(tk.Tk):
         - Quoted string "\"abc\""                -> inner text (with %Var% expanded)
         - Literals "true"/"false"                -> bool
         - Anything else                          -> returned unchanged
-
         `scan_functions=False` skips the leading full-call check (used internally
         when the caller already knows `value` is not a bare call).
         """
         if value is None:
             return ""
-        raw = str(value)
 
+        raw = str(value)
         # Keep A_TickCount fresh (pre-existing behavior).
         if "A_TickCount" in raw:
             self.builtin_variables["A_TickCount"] = int(time.perf_counter() * 1000)
-
         stripped = raw.strip()
-
         # 1. Whole value is a function call -> evaluate it (result kept as-is).
         if scan_functions:
             m = _FULL_CALL_RE.match(stripped)
@@ -3362,6 +3414,7 @@ class Playback(tk.Tk):
                 if fn is not None:
                     if kind == "builtin":
                         return self.handle_function(fn, m.group(2), line=line)
+
                     start = self.functions_start[fn]
                     end = self.functions_end[fn]
                     self.execute_script(start, end)
@@ -3377,13 +3430,14 @@ class Playback(tk.Tk):
         #    handle_string_variables behavior).
         if "%" in raw:
             return _VAR_RE.sub(
+
                 lambda m: self._var_string(m.group(1)), raw
             )
-
         # 4. Boolean literals (AHK v1 expression form).
         lowered = stripped.lower()
         if lowered == "true":
             return True
+
         if lowered == "false":
             return False
 
@@ -3395,13 +3449,12 @@ class Playback(tk.Tk):
         if len(stripped) >= 2 and stripped[0] == stripped[-1] and stripped[0] in "\"'":
             inner = stripped[1:-1]
             return _VAR_RE.sub(
+
                 lambda m: self._var_string(m.group(1)), inner
             )
-
         # 7. Numeric literal -> keep as string (callers coerce when needed).
         #    Matches the old behavior: handle_variable did not convert bare numbers.
         return raw
-
 
     def _var_string(self, name):
         """Internal helper: return variable value as str ("" if unset)."""
@@ -3415,25 +3468,27 @@ class Playback(tk.Tk):
         """
         if name in self.builtin_functions and callable(self.builtin_functions[name]):
             return self.builtin_functions[name], "builtin"
+
         if name in self.functions_start and name in self.functions_end:
             return name, "user"
+
         lowered = str(name).lower()
         for key, fn in self.builtin_functions.items():
             if key.lower() == lowered and callable(fn):
                 return fn, "builtin"
+
         for key in self.functions_start:
             if key.lower() == lowered and key in self.functions_end:
                 return key, "user"
+
         return None, None
 
     def handle_function(self, fn_or_callable, params_or_args, line=0):
         """
         Two calling conventions to support both old call sites:
-
         handle_function(func_name_str, params_str)   -> looks up + resolves args
         handle_function(callable, args_list)         -> coerces args + calls
         handle_function(callable, params_str)        -> resolves then calls
-
         Built-in calls are fully evaluated and the result is returned.
         User-function calls execute the body and return the raw expression text
         (preserving the old behavior where return values were not captured).
@@ -3445,6 +3500,7 @@ class Playback(tk.Tk):
                 found, kind = self._lookup_function(name)
                 if found is None:
                     return None
+
                 if kind == "user":
                     start = self.functions_start[found]
                     end = self.functions_end[found]
@@ -3452,8 +3508,10 @@ class Playback(tk.Tk):
                     if self.flow == "return":
                         self.flow = None
                     return f"{name}({params_or_args})"
+
                 args = self._resolve_call_args(params_or_args, line)
                 return found(*args)
+
             # callable + params string
             args = self._resolve_call_args(params_or_args, line)
             return fn_or_callable(*args)
@@ -3462,11 +3520,9 @@ class Playback(tk.Tk):
         args = self._coerce_call_args(params_or_args, line)
         return fn_or_callable(*args)
 
-
     def _resolve_call_args(self, params_str, line):
         """Split a comma-separated arg string and resolve each argument."""
         return self._coerce_call_args(self.split_args(params_str), line)
-
 
     def _coerce_call_args(self, args, line):
         """Resolve each argument: quoted literals stay literal (with %Var%),
@@ -3475,7 +3531,6 @@ class Playback(tk.Tk):
         out = []
         for arg in args:
             arg = "" if arg is None else str(arg).strip()
-
             # Quoted literal: keep inner text, expand %Var% only.
             if len(arg) >= 2 and arg[0] == arg[-1] and arg[0] in "\"'":
                 inner = arg[1:-1]
@@ -3487,7 +3542,6 @@ class Playback(tk.Tk):
             # Then normal variable/literal handling (skip the full-call branch:
             # we just flattened it).
             resolved = self.handle_variable(arg, line, scan_functions=False)
-
             # Numeric coercion (previous behavior). Only try math on a
             # non-empty string: handle_math("") returns 0.0, which would
             # silently turn an unresolved identifier into a numeric zero.
@@ -3495,6 +3549,7 @@ class Playback(tk.Tk):
                 s = resolved.strip()
                 if s == "":
                     pass  # keep "" — unset variable stays an empty string
+
                 elif _INT_RE.fullmatch(s):
                     resolved = int(s)
                 elif _FLOAT_RE.fullmatch(s):
@@ -3505,7 +3560,6 @@ class Playback(tk.Tk):
                         resolved = math_result
             out.append(resolved)
         return out
-
 
     def _resolve_embedded_calls(self, expr, line=0):
         """
@@ -3518,12 +3572,15 @@ class Playback(tk.Tk):
             m = _CALL_RE.search(expr)
             if not m:
                 break
+
             name, params = m.group(1), m.group(2)
             found, kind = self._lookup_function(name)
             if found is None:
                 break  # unknown -> leave alone, avoid infinite loop
+
             if kind == "user":
                 break  # cannot substitute a user-function return value
+
             args = self._resolve_call_args(params, line)
             expr = expr[:m.start()] + str(found(*args)) + expr[m.end():]
         return expr
@@ -3624,6 +3681,7 @@ class Playback(tk.Tk):
             self.local_variables[output_var] = value
             if next_cmd.startswith("iniread"):
                 pass
+
             else:
                 self.load_cache = {}
             return
@@ -3632,6 +3690,7 @@ class Playback(tk.Tk):
         elif command == "iniwrite":
             if len(parts) < 5:
                 raise SyntaxError( f"{current_line}: IniWrite requires Value, Filename, Section, Key")
+
             value, filename, section, key = parts[1:5]
             # Resolve %Var% References
             value = self.handle_variable(value)
@@ -3741,6 +3800,7 @@ class Playback(tk.Tk):
         if subcommand == "":
             if value == "":
                 return
+
             # Set Text/Value (Or Image File For Picture/Image Controls)
             if isinstance(widget, tk.Entry):
                 widget.delete(0, tk.END)
@@ -3992,6 +4052,9 @@ class Playback(tk.Tk):
         """AHK-compatible WinExist. Returns True if a matching window is found."""
         return self._find_window(criteria) is not None
 
+    def cmd_wingetactivetitle(self):
+        raise NotImplementedError("WinGetActiveTitle is not implemented")
+
     def cmd_winactivate(self, action):
         """
         WinActivate [, WinTitle]
@@ -4019,7 +4082,6 @@ class Playback(tk.Tk):
                 user32.SetForegroundWindow(hwnd)
             except Exception:
                 print(traceback.format_exc())
-
         elif sys.platform == "darwin":
             try:
                 # Prefer Process Name (Exe) For Activation
@@ -4044,7 +4106,6 @@ class Playback(tk.Tk):
                 subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=3)
             except Exception:
                 print(traceback.format_exc())
-
         elif sys.platform.startswith("linux"):
             try:
                 d = Xdisplay.Display()
@@ -4055,7 +4116,6 @@ class Playback(tk.Tk):
                 d.close()
             except Exception:
                 print(traceback.format_exc())
-
     def cmd_wingetpos(self, action):
         """
         WinGetPos, OutX, OutY, OutWidth, OutHeight [, WinTitle]
@@ -4312,7 +4372,6 @@ class Playback(tk.Tk):
                     self.flow = None
             except Exception:
                 print(traceback.format_exc())
-
             finally:
                 # Only remove this hotkey's thread if it is still the
                 # thread registered for this combo.
@@ -4374,6 +4433,7 @@ class Playback(tk.Tk):
                     "height": int(SCREEN_HEIGHT * scale),
                 }
                 return np.asarray(sct.grab(monitor))[:, :, :3]
+
     def capture_loop_mss(self):
         """Continuous capture loop for the macro."""
         self.capture_id = 0
@@ -4431,9 +4491,11 @@ class Playback(tk.Tk):
         """
         if not color_str:
             return None
+
         clean = str(color_str).lstrip("0x").lstrip("0X").strip()
         if len(clean) != 6:
             return None
+
         # Default to Fast mode (BGR input) if color_mode is not set
         mode = getattr(self, "color_mode", "Fast")
         if mode == "Fast":
@@ -4442,6 +4504,7 @@ class Playback(tk.Tk):
             green = clean[2:4]
             red = clean[4:6]
             return f"#{red.upper()}{green.upper()}{blue.upper()}"
+
         else:
             # RGB mode: 0xRRGGBB -> #RRGGBB
             return f"#{clean.upper()}"
@@ -4450,14 +4513,17 @@ class Playback(tk.Tk):
         """Convert #RRGGBB hex string to (b, g, r) tuple for BGR frame matching."""
         if not hex_str:
             return 0, 0, 0
+
         clean = str(hex_str).lstrip("#").strip()
         if len(clean) != 6:
             return 0, 0, 0
+
         try:
             r = int(clean[0:2], 16)
             g = int(clean[2:4], 16)
             b = int(clean[4:6], 16)
             return b, g, r
+
         except ValueError:
             return 0, 0, 0
 
@@ -4584,7 +4650,6 @@ class Playback(tk.Tk):
         except Exception:
             print(traceback.format_exc())
             self.local_variables["ErrorLevel"] = 1
-
     def cmd_pixelgetcolor(self, line):
         # Process Line
         # PixelGetColor, OutputVar, X, Y [, Mode]
@@ -4601,13 +4666,13 @@ class Playback(tk.Tk):
             if b is None:
                 self.local_variables["ErrorLevel"] = 1
                 return
+
             hex = self.bgr_to_python(b, g, r)
             self.local_variables[arguments[0]] = hex
             self.local_variables["ErrorLevel"] = 0
         except Exception:
             print(traceback.format_exc())
             self.local_variables["ErrorLevel"] = 1
-
     def _send_key(self, key2, backend2, delay2=0.05, click_type=0):
         """
         Send a keyboard event.
@@ -4635,6 +4700,7 @@ class Playback(tk.Tk):
                 self._click_at(None, None, backend2, button=None,
                                action=f"wheel{direction}", click_count=1)
                 return
+
             if click_type == 1:
                 action = "down"
             elif click_type == 2:
@@ -4657,6 +4723,7 @@ class Playback(tk.Tk):
                     finally:
                         self._mouse_buttons_down.discard(button)
                     return
+
             # Pass original backend so _click_at receives the same value used by Click.
             self._click_at(None, None, backend2, button=button, action=action)
             return
@@ -4741,7 +4808,6 @@ class Playback(tk.Tk):
         if action in wheel_map:
             direction = wheel_map[action]
             backend_l = str(backend).lower() if backend else ""
-
             if backend_l == "input":
                 if sys.platform == "win32":
                     # MOUSEEVENTF_WHEEL / HWHEEL. Windows convention: positive = up/right.
@@ -4766,14 +4832,12 @@ class Playback(tk.Tk):
                     elif direction == "down":
                         mouse_controller.scroll(0, -1)
                     # left/right: not portable here — no-op on macOS/Linux.
-
             elif backend_l == "event":
                 if direction == "up":
                     mouse_controller.scroll(0, 1)
                 elif direction == "down":
                     mouse_controller.scroll(0, -1)
                 # horizontal wheel is not portable via pynput; no-op.
-
             elif backend_l == "play":
                 if direction == "up":
                     pyautogui.scroll(1)
@@ -4783,8 +4847,8 @@ class Playback(tk.Tk):
                     pyautogui.hscroll(1)
                 elif direction == "left":
                     pyautogui.hscroll(-1)
-
             return
+
         # Resolve Backend-Specific Button Names.
         backend = str(backend).lower() if backend else ""
         if backend == "input":
@@ -4816,6 +4880,7 @@ class Playback(tk.Tk):
                             if i < click_count - 1:
                                 time.sleep(0.03)
                     return
+
                 down_flag, up_flag = button_flags.get(button, button_flags["left"])
                 if action == "down":
                     windll.mouse_event(down_flag, 0, 0, 0, 0)
@@ -4831,6 +4896,7 @@ class Playback(tk.Tk):
                 if button in ("x1", "x2"):
                     # pynput / Xlib do not expose X-buttons portably; no-op.
                     return
+
                 if x is not None and y is not None:
                     _move_mouse(x, y)
                     _move_mouse(x + 2, y + 2)
@@ -4854,6 +4920,7 @@ class Playback(tk.Tk):
             mouse_button = button_map.get(button)
             if mouse_button is None:
                 return   # x1/x2 not supported via pynput
+
             if x is not None and y is not None:
                 mouse_controller.position = (x, y)
             if action == "down":
@@ -4874,6 +4941,7 @@ class Playback(tk.Tk):
             mouse_button = button_map.get(button)
             if mouse_button is None:
                 return   # x1/x2 not supported via pyautogui in this path
+
             if x is not None and y is not None:
                 pyautogui.moveTo(x, y)
             if action == "down":
@@ -4944,7 +5012,6 @@ class Playback(tk.Tk):
             token_lower = str(keys).strip().lower()
             if token_lower in SEND_MOUSE_TOKENS:
                 button, kind = SEND_MOUSE_TOKENS[token_lower]
-
                 # Wheel events ignore the down/up click_type — they are discrete ticks.
                 if kind.startswith("wheel"):
                     direction = kind[len("wheel"):]  # up / down / left / right
@@ -4958,7 +5025,6 @@ class Playback(tk.Tk):
                         action = "up"
                     else:
                         action = "click"
-
                     # Update our own tracked state so GetKeyState sees the change.
                     if button in ("left", "right", "middle"):
                         if action == "down":
@@ -5076,7 +5142,6 @@ class Playback(tk.Tk):
         x = self._to_number(parts[0], as_int=True)
         y = self._to_number(parts[1], as_int=True)
         mouse_controller.position = (x, y)
-        
     def _cmd_mousegetpos(self, action):
         # Ahk: Mousegetpos [, Outx, Outy]
         try:
@@ -5098,6 +5163,7 @@ class Playback(tk.Tk):
         """Print a diagnostic message at most once per tag."""
         if tag in self._warned_keys:
             return
+
         self._warned_keys.add(tag)
         try:
             print(f"[GetKeyState] {message}")
