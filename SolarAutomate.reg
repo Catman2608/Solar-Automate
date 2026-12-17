@@ -1,0 +1,10 @@
+Windows Registry Editor Version 5.00
+
+[HKEY_CURRENT_USER\Software\Classes\SolarAutomate.AHK]
+@="AHK Script"
+
+[HKEY_CURRENT_USER\Software\Classes\SolarAutomate.AHK\shell\open\command]
+@="\"C:\\SolarAutomate\\SolarAutomate.exe\" \"%1\""
+
+[HKEY_CURRENT_USER\Software\Classes\.ahk\OpenWithProgids]
+"SolarAutomate.AHK"=""

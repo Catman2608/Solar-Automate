@@ -49,8 +49,6 @@ if len(sys.argv) > 1 and os.path.isfile(sys.argv[1]):
 else:
     open_mode = "Main Menu"
     playback_path = os.getcwd()
-open_mode = "Playback"
-playback_path = "DeepFish BETA v1.1.7.ahk"
 # Other functions and classes
 def open_link(url):
     webbrowser.open(url)

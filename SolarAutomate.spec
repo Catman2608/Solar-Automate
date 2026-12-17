@@ -2,7 +2,7 @@
 
 
 a = Analysis(
-    ['SolarAutomateV3.py'],
+    ['SolarAutomate.py'],
     pathex=[],
     binaries=[],
     datas=[],
@@ -21,7 +21,7 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name='SolarAutomateV3',
+    name='SolarAutomate',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -41,11 +41,19 @@ coll = COLLECT(
     strip=False,
     upx=True,
     upx_exclude=[],
-    name='SolarAutomateV3',
+    name='SolarAutomate',
 )
 app = BUNDLE(
     coll,
-    name='SolarAutomateV3.app',
+    name='SolarAutomate.app',
     icon='icon.icns',
     bundle_identifier=None,
+    info_plist={
+        'CFBundleDocumentTypes': [{
+            'CFBundleTypeName': 'AutoHotkey Script',
+            'CFBundleTypeExtensions': ['ahk'],
+            'CFBundleTypeRole': 'Viewer',
+            'LSHandlerRank': 'Owner',
+        }],
+    },
 )

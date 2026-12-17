@@ -1,0 +1,18 @@
+<key>CFBundleDocumentTypes</key>
+<array>
+    <dict>
+        <key>CFBundleTypeName</key>
+        <string>AutoHotkey Script</string>
+
+        <key>CFBundleTypeExtensions</key>
+        <array>
+            <string>ahk</string>
+        </array>
+
+        <key>CFBundleTypeRole</key>
+        <string>Viewer</string>
+
+        <key>LSHandlerRank</key>
+        <string>Owner</string>
+    </dict>
+</array>

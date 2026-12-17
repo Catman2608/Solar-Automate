@@ -28,6 +28,8 @@ from pynput import keyboard, mouse
 from pynput.keyboard import Controller as KeyboardController
 from pynput.mouse import Controller as MouseController
 from pynput.mouse import Button
+import darkdetect
+import json
 import numpy as np
 import ctypes
 if sys.platform == "win32":
@@ -499,6 +501,52 @@ def cgimage_to_srgb_numpy(image):
     else:
         return image
 
+def is_native_ocr_installed(lang_code: str = "") -> bool:
+    """Check if OCR is available or not. Usage: is_native_ocr_installed("en-US")"""
+    if sys.platform == "win32":
+        ps_command = (
+            "Get-WindowsCapability -Online | "
+            f"Where-Object {{ $_.Name -Like 'Language.OCR*{lang_code}*' }} | "
+            "Select-Object Name, State | "
+            "ConvertTo-Json"
+        )
+        result = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", ps_command],
+            capture_output=True,
+            text=True,
+        )
+        # Returns False if not run as Admin or if the command fails
+        if result.returncode != 0 or not result.stdout.strip():
+            return False
+
+        data = json.loads(result.stdout)
+        if isinstance(data, dict):
+            data = [data]
+        # Returns True if at least one matching capability has State == "Installed" (or 2)
+        return any(str(item.get("State")) in ("2", "Installed") for item in data)
+
+    elif sys.platform == "darwin":
+        uid = os.getuid()
+        service = f"gui/{uid}/com.apple.mediaanalysisd"
+        # Check if the service is loaded/registered in launchd
+        result = subprocess.run(
+            ["launchctl", "print", service],
+            capture_output=True,
+            text=True
+        )
+        if result.returncode != 0:
+            return False
+
+        # Double-check it isn't explicitly flagged as disabled in the service state
+        output = result.stdout.lower()
+        if "state = disabled" in output or "disabled = true" in output:
+            return False
+
+        return True
+
+    else:
+        return False
+
 # Main GUI
 class MainGUI(tk.Tk):
     def __init__(self):
@@ -513,9 +561,19 @@ class MainGUI(tk.Tk):
         style = ttk.Style()
         style.theme_use("clam")
         style.configure("TNotebook.Tab", padding=(0, 0, 0, 0))
-        self.background_color = "white"
-        self.foreground_color = "#777777"
-        self.text_color = "black"
+        self.dark_detect = darkdetect.theme()
+        if self.dark_detect == "Dark":
+            self.background_color = "#181818"
+            self.foreground_color = "#777777"
+            self.text_color = "white"
+        else:
+            self.background_color = "white"
+            self.foreground_color = "#777777"
+            self.text_color = "black"
+        # Check for OCR
+        # self.ocr_check = is_native_ocr_installed("en-US")
+        # if self.ocr_check == False:
+        #     messagebox.showerror("OCR not found", "Tesseract is not installed on your computer. Please install Tesseract.")
         # TTK Notebook/TabView
         notebook = ttk.Notebook(self)
         notebook.place(x=10, y=5, width=650, height=650)
@@ -527,10 +585,10 @@ class MainGUI(tk.Tk):
         self.build_overview_tab()
         self.build_compatibility_tab()
         self.update_style()
-        self.mainloop()
     # Update Style
     def update_style(self):
         style = ttk.Style()
+        style.configure("Emoji.TButton", font=("Segoe UI Emoji", 14), padding=10)
         style.configure("TNotebook", background=self.background_color)
         style.configure("TFrame", background=self.background_color, foreground=self.text_color)
         style.configure("TNotebook.Tab", background=self.background_color, foreground=self.text_color)
@@ -619,10 +677,43 @@ class AhkEditor:
         self.window.protocol("WM_DELETE_WINDOW", self.hide)
         # Other Settings
         self.editor_font = "Consolas" if sys.platform == "win32" else "Menlo"
-        # Per-tab state. Each entry: {frame, editor, scroll, path, tab_id, font_size}
-        self.tabs = []
+        # Single-editor state
+        self.editor = None
+        self.editor_frame = None
+        self.editor_path = None
+        self.editor_encoding = "UTF-8"
+        self.editor_title = "Untitled"
+        self.editor_hscroll = None
         self._zoom_size = 11
         self._word_wrap_var = tk.BooleanVar(value=True)
+        # Recording State
+        self.recording = False
+        self.start_time = 0
+        self.actions = []
+        # Start Global Keyboard Listener
+        self.keyboard_listener = None
+        try:
+            self.keyboard_listener = keyboard.Listener(
+                on_press=self.on_press,
+                on_release=self.on_release
+            )
+            self.keyboard_listener.daemon = True
+            self.keyboard_listener.start()
+        except Exception as e:
+            print(f"Keyboard listener error: {e}")
+        # Start Global Mouse Listener
+        self.mouse_listener = None
+        try:
+            self.mouse_listener = mouse.Listener(
+                on_move=self.on_move,
+                on_click=self.on_click,
+                on_scroll=self.on_scroll
+            )
+            self.mouse_listener.daemon = True
+            self.mouse_listener.start()
+        except Exception as e:
+            print(f"Mouse listener error: {e}")
+        # Other Controls
         self.build_main_content()
         self.build_menu()
         self.hide()
@@ -639,10 +730,9 @@ class AhkEditor:
         # so the replace row can appear without clipping.
         # self.find_bar.pack_propagate(False)
         # self.find_bar.config(height=50)
-        # Notebook fills the area.
-        self.notebook = ttk.Notebook(self.window)
-        self.notebook.pack(side="top", fill="both", expand=True, padx=10, pady=5)
-        self.notebook.bind("<<NotebookTabChanged>>", self.switch_tabs)
+        # Single editor frame fills the area.
+        self.editor_frame = ttk.Frame(self.window)
+        self.editor_frame.pack(side="top", fill="both", expand=True, padx=10, pady=5)
         # Status bar at the bottom: zoom amount and encoding.
         self.status_bar = tk.Frame(self.window, relief="sunken", bd=1)
         self.status_bar.pack(side="bottom", fill="x", padx=10, pady=(0, 5))
@@ -650,12 +740,10 @@ class AhkEditor:
         self.zoom_label.pack(side="left")
         self.encoding_label = tk.Label(self.status_bar, text="UTF-8", anchor="e", padx=8)
         self.encoding_label.pack(side="right")
-        # Create the first real tab plus the persistent "+" tab.
         self.build_find_bar()
         # Ensure find bar starts hidden.
         self.find_bar.pack_forget()
-        self.add_editor_tab(title="Untitled")
-        self.add_plus_tab()
+        self._create_editor()
         self._update_status_bar()
     def build_find_bar(self):
         # ---- Row 1: toggle, find entry, find next/prev, close ----
@@ -702,113 +790,81 @@ class AhkEditor:
         self.replace_entry = tk.Entry(self.replace_row)
         self.replace_entry.pack(side="left", fill="x", expand=True, padx=5)
         self.replace_entry.bind("<Return>", lambda e: self.do_replace())
-    def add_editor_tab(self, title="Untitled", content="", file_path=None, encoding="UTF-8"):
-        """Create a new editor tab and select it."""
-        frame = ttk.Frame(self.notebook)
+    def _create_editor(self):
+        """Create the single editor widget inside editor_frame."""
         # Vertical scrollbar (always present).
-        vscroll = ttk.Scrollbar(frame, orient="vertical")
+        vscroll = ttk.Scrollbar(self.editor_frame, orient="vertical")
         vscroll.pack(side="right", fill="y")
         # Horizontal scrollbar (shown only when word wrap is disabled).
-        hscroll = ttk.Scrollbar(frame, orient="horizontal")
-        # Do not pack yet; packing is controlled by word-wrap state.
+        hscroll = ttk.Scrollbar(self.editor_frame, orient="horizontal")
         wrap_mode = tk.WORD if self._word_wrap_var.get() else tk.NONE
-        editor = tk.Text( frame, wrap=wrap_mode, yscrollcommand=vscroll.set, xscrollcommand=hscroll.set, bd=0, highlightthickness=0, relief="flat", undo=True, autoseparators=True, maxundo=-1, )
+        editor = tk.Text(
+            self.editor_frame,
+            wrap=wrap_mode,
+            yscrollcommand=vscroll.set,
+            xscrollcommand=hscroll.set,
+            bd=0,
+            highlightthickness=0,
+            relief="flat",
+            undo=True,
+            autoseparators=True,
+            maxundo=-1,
+        )
         editor.configure(font=(self.editor_font, self._zoom_size))
         vscroll.config(command=editor.yview)
         hscroll.config(command=editor.xview)
-        # Show horizontal scrollbar only if word wrap is off.
         if wrap_mode == tk.NONE:
             hscroll.pack(side="bottom", fill="x")
         editor.pack(side="left", fill="both", expand=True)
-        if content:
-            editor.insert("1.0", content)
-        # Insert before the "+" tab if it exists.
-        plus_index = self._plus_tab_index()
-        if plus_index is None:
-            self.notebook.add(frame, text=title)
-        else:
-            self.notebook.insert(plus_index, frame, text=title)
-        tab_info = {
-            "frame": frame,
-            "editor": editor,
-            "vscroll": vscroll,
-            "hscroll": hscroll,
-            "path": file_path,
-            "title": title,
-            "encoding": encoding,
-        }
-        self.tabs.append(tab_info)
-        self.notebook.select(frame)
+        self.editor = editor
+        self.editor_hscroll = hscroll
+        self.editor_path = None
+        self.editor_encoding = "UTF-8"
+        self.editor_title = "Untitled"
+        self._update_window_title()
         editor.focus_set()
-        self._update_status_bar()
-        return tab_info
 
-    def add_plus_tab(self):
-        """Add the trailing '+' pseudo-tab."""
-        frame = ttk.Frame(self.notebook)
-        self.notebook.add(frame, text="+")
-        self._plus_frame = frame
-    def _plus_tab_index(self):
-        if not hasattr(self, "_plus_frame"):
-            return None
+    def _update_window_title(self):
+        title = self.editor_title or "Untitled"
+        self.window.title(f"Script Editor - {title}")
 
-        try:
-            return self.notebook.index(self._plus_frame)
-
-        except tk.TclError:
-            return None
-
-    # Tab switching
-    def switch_tabs(self, event):
-        selected = self.notebook.select()
-        if not selected:
-            return
-
-        tab_text = self.notebook.tab(selected, "text")
-        if tab_text == "+":
-            # Create a new real tab; selecting it will fire this event again.
-            self.add_editor_tab(title="Untitled")
-            return
-
-        # Update status bar (zoom + encoding) for the newly selected tab.
-        self._update_status_bar()
-    # Helpers for the current tab
+    # Compatibility helpers (single editor)
     def current_tab(self):
-        """Return the tab_info dict for the currently selected tab, or None."""
-        selected = self.notebook.select()
-        if not selected:
+        """Return a dict describing the single editor (for remaining callers)."""
+        if self.editor is None:
             return None
-
-        for tab in self.tabs:
-            if str(tab["frame"]) == selected:
-                return tab
-
-        return None
+        return {
+            "editor": self.editor,
+            "path": self.editor_path,
+            "title": self.editor_title,
+            "encoding": self.editor_encoding,
+            "hscroll": self.editor_hscroll,
+        }
 
     @property
     def text_editor(self):
-        """Convenience: the editor widget of the current tab (or None)."""
-        tab = self.current_tab()
-        return tab["editor"] if tab else None
+        """The single Text widget."""
+        return self.editor
 
     def _set_tab_title(self, tab, title):
-        tab["title"] = title
-        self.notebook.tab(tab["frame"], text=title)
+        self.editor_title = title
+        self._update_window_title()
     # Menu
     def build_menu(self):
         menubar = tk.Menu(self.window)
         # ---------------- File ----------------
         file_menu = tk.Menu(menubar, tearoff=False)
-        file_menu.add_command(label="New tab", command=self.new_file)
+        file_menu.add_command(label="New", command=self.new_file)
         file_menu.add_command(label="New window", command=self.new_window)
         file_menu.add_command(label="Open", command=self.open_file)
         file_menu.add_command(label="Open Recent", state="disabled")  # placeholder
         file_menu.add_separator()
         file_menu.add_command(label="Save", command=self.save_file)
         file_menu.add_command(label="Save as", command=self.save_file_as)
-        file_menu.add_command(label="Save all", command=self.save_all)
         file_menu.add_separator()
-        file_menu.add_command(label="Close tab", command=self.close_tab)
+        file_menu.add_command(label="Start Recording", command=self.start_recording)
+        file_menu.add_command(label="Stop Recording", command=self.stop_recording)
+        file_menu.add_separator()
         file_menu.add_command(label="Exit", command=self.hide)
         menubar.add_cascade(label="File", menu=file_menu)
         # ---------------- Edit ----------------
@@ -835,12 +891,11 @@ class AhkEditor:
         view_menu.add_command(label="Zoom Out", command=self.zoom_out)
         view_menu.add_command(label="Reset Zoom", command=self.reset_zoom)
         view_menu.add_separator()
-        view_menu.add_checkbutton( label="Word Wrap", variable=self._word_wrap_var, command=self.toggle_word_wrap, )
+        view_menu.add_checkbutton(label="Word Wrap", variable=self._word_wrap_var, command=self.toggle_word_wrap)
         menubar.add_cascade(label="View", menu=view_menu)
         # ---------------- Window ----------------
         window_menu = tk.Menu(menubar, tearoff=False)
         window_menu.add_command(label="New Window", command=self.new_window)
-        window_menu.add_command(label="Close Tab", command=self.close_tab)
         menubar.add_cascade(label="Window", menu=window_menu)
         # ---------------- Help ----------------
         help_menu = tk.Menu(menubar, tearoff=False)
@@ -849,12 +904,31 @@ class AhkEditor:
         self.window.config(menu=menubar)
     # File actions
     def new_file(self):
-        self.add_editor_tab(title="Untitled")
+        """Clear the single editor for a new document."""
+        if self.editor is None:
+            return
+        content = self.editor.get("1.0", "end-1c")
+        if content.strip():
+            if not messagebox.askyesno("New", "Discard current contents?", parent=self.window):
+                return
+        self.editor.delete("1.0", "end")
+        self.editor_path = None
+        self.editor_encoding = "UTF-8"
+        self.editor_title = "Untitled"
+        self._update_window_title()
+        self._update_status_bar()
+        self.editor.focus_set()
+
     def new_window(self):
         # Opens another independent editor window on the same master.
         AhkEditor(self.master)
+
     def open_file(self):
-        file_path = filedialog.askopenfilename( parent=self.window, title="Open AutoHotKey Script", filetypes=[ ("AutoHotKey Scripts", "*.ahk"), ("Text Files", "*.txt"), ("All Files", "*.*"), ], )
+        file_path = filedialog.askopenfilename(
+            parent=self.window,
+            title="Open AutoHotKey Script",
+            filetypes=[("AutoHotKey Scripts", "*.ahk"), ("Text Files", "*.txt"), ("All Files", "*.*")],
+        )
         if not file_path:
             return
 
@@ -868,76 +942,63 @@ class AhkEditor:
                     content = file.read()
                 encoding = "CP1252"
             except Exception as e:
-                messagebox.showerror( "Open File", f"Could not open the file:\n\n{e}", parent=self.window, )
+                messagebox.showerror("Open File", f"Could not open the file:\n\n{e}", parent=self.window)
                 return
-
         except Exception as e:
-            messagebox.showerror( "Open File", f"Could not open the file:\n\n{e}", parent=self.window, )
+            messagebox.showerror("Open File", f"Could not open the file:\n\n{e}", parent=self.window)
             return
 
-        title = os.path.basename(file_path)
-        self.add_editor_tab(title=title, content=content, file_path=file_path, encoding=encoding)
+        if self.editor is None:
+            return
+        self.editor.delete("1.0", "end")
+        self.editor.insert("1.0", content)
+        self.editor_path = file_path
+        self.editor_encoding = encoding
+        self.editor_title = os.path.basename(file_path)
+        self._update_window_title()
+        self._update_status_bar()
+        self.editor.focus_set()
+
     def _save_tab(self, tab, force_dialog=False):
-        """Save a single tab. Returns True on success."""
-        file_path = tab["path"]
+        """Save the single editor. Returns True on success."""
+        file_path = self.editor_path
         if not file_path or force_dialog:
-            file_path = filedialog.asksaveasfilename( parent=self.window, title="Save AutoHotKey Script", defaultextension=".ahk", filetypes=[ ("AutoHotKey Scripts", "*.ahk"), ("Text Files", "*.txt"), ("All Files", "*.*"), ], )
+            file_path = filedialog.asksaveasfilename(
+                parent=self.window,
+                title="Save AutoHotKey Script",
+                defaultextension=".ahk",
+                filetypes=[("AutoHotKey Scripts", "*.ahk"), ("Text Files", "*.txt"), ("All Files", "*.*")],
+            )
             if not file_path:
                 return False
 
         try:
-            content = tab["editor"].get("1.0", "end-1c")
+            content = self.editor.get("1.0", "end-1c")
             with open(file_path, "w", encoding="utf-8") as file:
                 file.write(content)
         except Exception as e:
-            messagebox.showerror( "Save File", f"Could not save the file:\n\n{e}", parent=self.window, )
+            messagebox.showerror("Save File", f"Could not save the file:\n\n{e}", parent=self.window)
             return False
 
-        tab["path"] = file_path
-        self._set_tab_title(tab, os.path.basename(file_path))
-        tab["encoding"] = "UTF-8"
+        self.editor_path = file_path
+        self.editor_title = os.path.basename(file_path)
+        self.editor_encoding = "UTF-8"
+        self._update_window_title()
         self._update_status_bar()
         return True
 
     def save_file(self):
-        tab = self.current_tab()
-        if tab:
-            self._save_tab(tab)
+        if self.editor is not None:
+            self._save_tab(None)
+
     def save_file_as(self):
-        tab = self.current_tab()
-        if tab:
-            self._save_tab(tab, force_dialog=True)
-    def save_all(self):
-        for tab in self.tabs:
-            if tab["path"]:
-                self._save_tab(tab)
-            else:
-                # Only prompt for tabs that actually have content.
-                if tab["editor"].get("1.0", "end-1c").strip():
-                    self._save_tab(tab, force_dialog=True)
-    def close_tab(self):
-        tab = self.current_tab()
-        if not tab:
-            # No real editor tab is selected (e.g. the "+" tab). Nothing to close.
-            return
-
-        try:
-            self.tabs.remove(tab)
-            self.notebook.forget(tab["frame"])
-            tab["frame"].destroy()
-        except Exception:
-            # Defensive: still try to keep the UI consistent.
-            pass
-
-        # After closing, if no real tabs remain, the "+" tab is still present.
-        # The user can click "+" to create a new one. This makes closing the
-        # initial/empty tab visibly do something instead of instantly recreating it.
-        # (Previously the auto-recreate made Close Tab appear to do nothing # when no file had been opened yet.)
+        if self.editor is not None:
+            self._save_tab(None, force_dialog=True)
     # Find / Replace bar
     def show_find_bar(self, replace=False):
         """Show the find bar (optionally with the replace row visible)."""
         if not self.find_bar.winfo_ismapped():
-            self.find_bar.pack(side="top", fill="x", padx=10, pady=(5, 0), before=self.notebook)
+            self.find_bar.pack(side="top", fill="x", padx=10, pady=(5, 0), before=self.editor_frame)
         if replace:
             if not self.replace_row.winfo_ismapped():
                 self.replace_row.pack(side="top", fill="x", pady=(5, 0))
@@ -1107,20 +1168,21 @@ class AhkEditor:
     # View actions
     def toggle_word_wrap(self):
         wrap = tk.WORD if self._word_wrap_var.get() else tk.NONE
-        for tab in self.tabs:
-            tab["editor"].configure(wrap=wrap)
-            hscroll = tab.get("hscroll")
-            if hscroll is None:
-                continue
+        if self.editor is None:
+            return
+        self.editor.configure(wrap=wrap)
+        hscroll = self.editor_hscroll
+        if hscroll is None:
+            return
+        if wrap == tk.NONE:
+            if not hscroll.winfo_ismapped():
+                hscroll.pack(side="bottom", fill="x", before=self.editor)
+        else:
+            hscroll.pack_forget()
 
-            if wrap == tk.NONE:
-                if not hscroll.winfo_ismapped():
-                    hscroll.pack(side="bottom", fill="x", before=tab["editor"])
-            else:
-                hscroll.pack_forget()
     def _apply_font_size(self):
-        for tab in self.tabs:
-            tab["editor"].configure(font=(self.editor_font, self._zoom_size))
+        if self.editor is not None:
+            self.editor.configure(font=(self.editor_font, self._zoom_size))
         self._update_status_bar()
     def _update_status_bar(self):
         """Refresh the zoom and encoding labels in the status bar."""
@@ -1130,9 +1192,7 @@ class AhkEditor:
         # Zoom as a percentage of the default 11pt size.
         pct = int(round(self._zoom_size / 11 * 100))
         self.zoom_label.config(text=f"Zoom: {pct}%")
-        tab = self.current_tab()
-        enc = tab.get("encoding", "UTF-8") if tab else "UTF-8"
-        self.encoding_label.config(text=enc)
+        self.encoding_label.config(text=self.editor_encoding or "UTF-8")
     def zoom_in(self):
         if self._zoom_size < 48:
             self._zoom_size += 1
@@ -1146,6 +1206,99 @@ class AhkEditor:
         self._apply_font_size()
     def _show_about(self):
         messagebox.showinfo("About", "AutoHotKey Script Editor\nA lightweight tkinter-based editor.", parent=self.window)
+
+    def start_recording(self):
+        self.recording = True
+        self.start_time = time.perf_counter()
+        self.actions = []
+        self.actions.append("CoordMode, ToolTip, Screen")
+        self.actions.append("CoordMode, Pixel, Screen")
+        self.actions.append("CoordMode, Mouse, Screen")
+        
+    def stop_recording(self):
+        self.recording = False
+        self.start_time = 0
+        if self.actions:
+            self._insert_recorded_actions(self.actions)
+        self.actions = []
+
+    def _insert_recorded_actions(self, actions):
+        """Insert a completed recording into the Text widget."""
+        if not actions:
+            return
+
+        current_text = self.text_editor.get("1.0", "end-1c")
+        if current_text.strip():
+            self.text_editor.insert("end-1c", "\n")
+        self.text_editor.insert("end-1c", "\n".join(actions))
+        self.text_editor.see("end")
+        self.text_editor.focus_set()
+
+    def on_press(self, key):
+        if not self.recording:
+            return
+        current_time = time.perf_counter()
+        elapsed_time = current_time - self.start_time
+        self.start_time = time.perf_counter()
+        self.actions.append(f"Sleep, {int(elapsed_time * 1000)}")
+        self.actions.append(f"Send, {key} down")
+
+    def on_release(self, key):
+        if not self.recording:
+            return
+        current_time = time.perf_counter()
+        elapsed_time = current_time - self.start_time
+        self.start_time = time.perf_counter()
+        self.actions.append(f"Sleep, {int(elapsed_time * 1000)}")
+        self.actions.append(f"Send, {key} up")
+
+    def on_move(self, x, y):
+        if not self.recording:
+            return
+        current_time = time.perf_counter()
+        elapsed_time = current_time - self.start_time
+        if int(elapsed_time * 1000) < 30:
+            return
+        self.start_time = time.perf_counter()
+        self.actions.append(f"Sleep, {int(elapsed_time * 1000)}")
+        self.actions.append(f"MouseMove, {x}, {y}, 1")
+
+    def on_click(self, x, y, button, pressed):
+        if not self.recording:
+            return
+        current_time = time.perf_counter()
+        elapsed_time = current_time - self.start_time
+        self.start_time = time.perf_counter()
+        button_name = str(button).replace("Button.", "").lower()
+        button_map = {
+            "left": "Left",
+            "right": "Right",
+            "middle": "Middle",
+        }
+        ahk_button = button_map.get(button_name)
+        if ahk_button is None:
+            return
+        self.actions.append(f"Sleep, {int(elapsed_time * 1000)}")
+        self.actions.append(f"Click, {x}, {y}, {'Down' if pressed else 'Up'}, {ahk_button}")
+
+    def on_scroll(self, x, y, dx, dy):
+        """Record mouse-wheel events."""
+        if not self.recording:
+            return
+        current_time = time.perf_counter()
+        elapsed_time = current_time - self.start_time
+        self.start_time = time.perf_counter()
+
+        # Ahk-Compatible Wheel Commands.
+        self.actions.append(f"Sleep, {int(elapsed_time * 1000)}")
+        if dy > 0:
+            action = "Send, {WheelUp}"
+        elif dy < 0:
+            action = "Send, {WheelDown}"
+        else:
+            return
+
+        self.actions.append(action)
 # AHK to Python converter
 class Ahk2Py:
     def __init__(self, master):
@@ -1161,45 +1314,435 @@ class Ahk2Py:
     def hide(self):
         self.window.withdraw()
     def build_main_content(self):
-        main_parameters = tk.LabelFrame(self.window, text="Main Parameters")
-        main_parameters.grid(row=0, column=0, padx=10, pady=10, sticky="nsew")
-        # FIX: Use pack() or grid() to display the Labels
-        tk.Label(main_parameters, text="Script Location").grid(row=0, column=0, sticky="w")
-        self.script_location = tk.StringVar()
-        tk.Entry(main_parameters, textvariable=self.script_location).grid(row=0, column=1, sticky="w")
-        tk.Label(main_parameters, text="Output Directory").grid(row=1, column=0, sticky="w")
-        self.output_directory = tk.StringVar()
-        tk.Entry(main_parameters, textvariable=self.output_directory).grid(row=1, column=1, sticky="w")
-        tk.Button(main_parameters, text="Convert AHK to Python", command=self.ahk_to_py).grid(row=2, column=0, sticky="w")
-        self.window.grid_rowconfigure(0, weight=0)
-        self.window.grid_rowconfigure(1, weight=1)
-        self.window.grid_columnconfigure(0, weight=1)
-    def ahk_to_py(self):
-        """Bundle playback.py with the selected AHK script."""
-        raise NotImplementedError("Ahk2Py is temporarily removed")
-
+        tk.Label(self.window, text="Overview", font=("Segoe UI", 9, "bold")).place(x=10, y=10)
 # AHK's Window Spy
 class WindowSpy:
     def __init__(self, master):
         self.master = master
         self.window = tk.Toplevel(self.master)
         self.window.title("Window Spy")
-        self.window.geometry("330x550")
+        self.window.geometry("420x720")
+        self.window.minsize(360, 560)
         self.window.protocol("WM_DELETE_WINDOW", self.hide)
+        try:
+            self.window.attributes("-topmost", True)
+        except Exception:
+            pass
+
+        self.follow_mouse = tk.BooleanVar(value=True)
+        self.slow_title_match = tk.BooleanVar(value=False)
+        self.frozen = False
+        self.update_job = None
+        self._last_hwnd = 0
+
         self.build_main_content()
         self.hide()
+
     def show(self):
         self.window.deiconify()
+        self.window.lift()
+        if self.update_job is None:
+            self.schedule_update()
+
     def hide(self):
+        if self.update_job is not None:
+            try:
+                self.window.after_cancel(self.update_job)
+            except Exception:
+                pass
+            self.update_job = None
         self.window.withdraw()
+
     def build_main_content(self):
-        main_parameters = tk.LabelFrame(self.window, text="Main Parameters")
-        main_parameters.grid(row=0, column=0, padx=10, pady=10, sticky="nsew")
-        # GUI Content
-        # Grid Configuration
-        self.window.grid_rowconfigure(0, weight=0)
-        self.window.grid_rowconfigure(1, weight=1)
-        self.window.grid_columnconfigure(0, weight=1)
+        root = ttk.Frame(self.window, padding=6)
+        root.pack(fill="both", expand=True)
+
+        # --- Window Title, Class and Process ---
+        win_frame = ttk.LabelFrame(root, text="Window Title, Class and Process:", padding=4)
+        win_frame.pack(fill="x", pady=(0, 6))
+
+        top_row = ttk.Frame(win_frame)
+        top_row.pack(fill="x")
+        ttk.Checkbutton(
+            top_row, text="Follow Mouse", variable=self.follow_mouse
+        ).pack(side="right")
+
+        self.win_text = tk.Text(
+            win_frame, height=6, wrap="word", font=("Consolas", 9),
+            relief="sunken", borderwidth=1
+        )
+        self.win_text.pack(fill="both", expand=True, pady=(4, 0))
+        self._make_readonly(self.win_text)
+
+        # --- Mouse Position ---
+        mouse_frame = ttk.LabelFrame(root, text="Mouse Position:", padding=4)
+        mouse_frame.pack(fill="x", pady=(0, 6))
+        self.mouse_text = self._make_readonly_text(mouse_frame, height=4)
+
+        # --- Control Under Mouse Position ---
+        ctrl_frame = ttk.LabelFrame(root, text="Control Under Mouse Position:", padding=4)
+        ctrl_frame.pack(fill="x", pady=(0, 6))
+        self.ctrl_text = self._make_readonly_text(ctrl_frame, height=5)
+
+        # --- Active Window Position ---
+        active_frame = ttk.LabelFrame(root, text="Active Window Position:", padding=4)
+        active_frame.pack(fill="x", pady=(0, 6))
+        self.active_text = self._make_readonly_text(active_frame, height=3)
+
+        # --- Status Bar Text ---
+        status_frame = ttk.LabelFrame(root, text="Status Bar Text:", padding=4)
+        status_frame.pack(fill="x", pady=(0, 6))
+        self.status_text = self._make_readonly_text(status_frame, height=2)
+
+        # --- Options ---
+        opts = ttk.Frame(root)
+        opts.pack(fill="x", pady=(0, 4))
+        ttk.Checkbutton(
+            opts, text="Slow TitleMatchMode", variable=self.slow_title_match
+        ).pack(side="left")
+
+        # --- Visible Text ---
+        vis_frame = ttk.LabelFrame(root, text="Visible Text:", padding=4)
+        vis_frame.pack(fill="both", expand=True, pady=(0, 4))
+        self.visible_text = self._make_readonly_text(vis_frame, height=3)
+
+        # --- All Text ---
+        all_frame = ttk.LabelFrame(root, text="All Text:", padding=4)
+        all_frame.pack(fill="both", expand=True, pady=(0, 4))
+        self.all_text = self._make_readonly_text(all_frame, height=3)
+
+        # --- Bottom note ---
+        ttk.Label(
+            root,
+            text="(Hold Ctrl or Shift to suspend updates)",
+            font=("Segoe UI", 8),
+            foreground="#666666"
+        ).pack(anchor="w")
+
+    def _make_readonly_text(self, parent, height=4):
+        txt = tk.Text(
+            parent, height=height, wrap="word", font=("Consolas", 9),
+            relief="sunken", borderwidth=1
+        )
+        txt.pack(fill="both", expand=True)
+        self._make_readonly(txt)
+        return txt
+
+    def _make_readonly(self, widget):
+        """Allow selection and copy but block editing."""
+        widget.bind("<Key>", lambda e: "break")
+        widget.bind("<Button-1>", lambda e: None)  # allow selection
+        widget.config(state="normal")
+
+    def _set_text(self, widget, content):
+        widget.config(state="normal")
+        widget.delete("1.0", "end")
+        widget.insert("1.0", content)
+        widget.mark_set("insert", "1.0")
+        widget.see("1.0")
+
+    def schedule_update(self):
+        self.update_job = self.window.after(150, self.update_spy)
+
+    def update_spy(self):
+        if not self.window.winfo_exists() or not self.window.winfo_viewable():
+            self.update_job = None
+            return
+
+        # Suspend updates while Ctrl or Shift is held
+        if self._modifiers_held():
+            self.schedule_update()
+            return
+
+        try:
+            info = self._gather_info()
+            self._render(info)
+        except Exception:
+            pass
+
+        self.schedule_update()
+
+    def _modifiers_held(self):
+        if sys.platform == "win32":
+            try:
+                VK_SHIFT = 0x10
+                VK_CONTROL = 0x11
+                return bool(user32.GetAsyncKeyState(VK_SHIFT) & 0x8000) or \
+                       bool(user32.GetAsyncKeyState(VK_CONTROL) & 0x8000)
+            except Exception:
+                return False
+        # Fallback: check via pynput (less reliable for "currently held")
+        try:
+            from pynput.keyboard import Key
+            # We don't have a global listener here; approximate by checking recent state is hard.
+            # For non-Windows, just never freeze automatically.
+            return False
+        except Exception:
+            return False
+
+    def _gather_info(self):
+        if sys.platform == "win32":
+            return self._gather_win32()
+        elif sys.platform == "darwin":
+            return self._gather_darwin()
+        else:
+            return self._gather_generic()
+
+    def _gather_win32(self):
+        class POINT(ctypes.Structure):
+            _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+
+        pt = POINT()
+        user32.GetCursorPos(ctypes.byref(pt))
+        mx, my = pt.x, pt.y
+
+        # Window under cursor (or active if not following mouse)
+        if self.follow_mouse.get():
+            hwnd = user32.WindowFromPoint(pt)
+        else:
+            hwnd = user32.GetForegroundWindow()
+
+        if not hwnd:
+            hwnd = user32.GetForegroundWindow()
+
+        # Skip our own Spy window
+        try:
+            spy_hwnd = int(self.window.winfo_id())
+            if hwnd == spy_hwnd:
+                hwnd = self._last_hwnd or user32.GetForegroundWindow()
+        except Exception:
+            pass
+
+        self._last_hwnd = hwnd
+
+        # Window info
+        title = self._get_window_text(hwnd)
+        class_name = self._get_class_name(hwnd)
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        exe = self._get_exe_from_pid(pid.value)
+
+        # Rects
+        win_rect = self._get_window_rect(hwnd)
+        client_rect = self._get_client_rect(hwnd)
+        # Client origin in screen coords
+        client_origin = POINT()
+        user32.ClientToScreen(hwnd, ctypes.byref(client_origin))
+
+        # Mouse relative
+        win_rel_x = mx - win_rect[0]
+        win_rel_y = my - win_rect[1]
+        client_rel_x = mx - client_origin.x
+        client_rel_y = my - client_origin.y
+
+        # Color at cursor
+        color_hex = self._get_pixel_color(mx, my)
+
+        # Control under mouse
+        ctrl_hwnd = user32.RealChildWindowFromPoint(hwnd, pt) if hasattr(user32, "RealChildWindowFromPoint") else 0
+        if not ctrl_hwnd or ctrl_hwnd == hwnd:
+            ctrl_hwnd = user32.ChildWindowFromPoint(hwnd, pt)
+
+        ctrl_info = ""
+        if ctrl_hwnd and ctrl_hwnd != hwnd:
+            ctrl_class = self._get_class_name(ctrl_hwnd)
+            ctrl_text = self._get_window_text(ctrl_hwnd)
+            # Rough ClassNN: just class for now (full NN requires enumeration)
+            classnn = ctrl_class or "Unknown"
+            ctrl_rect = self._get_window_rect(ctrl_hwnd)
+            ctrl_client = self._get_client_rect(ctrl_hwnd)
+            ctrl_info = (
+                f"ClassNN:\t{classnn}\n"
+                f"Text:\t{ctrl_text}\n"
+                f"Screen:\tx: {ctrl_rect[0]}  y: {ctrl_rect[1]}  w: {ctrl_rect[2]-ctrl_rect[0]}  h: {ctrl_rect[3]-ctrl_rect[1]}\n"
+                f"Client:\tx: {ctrl_client[0]}  y: {ctrl_client[1]}  w: {ctrl_client[2]}  h: {ctrl_client[3]}"
+            )
+        else:
+            ctrl_info = "ClassNN:\t(none)\nText:\nScreen:\nClient:"
+
+        # Active window position (foreground)
+        fg = user32.GetForegroundWindow()
+        fg_rect = self._get_window_rect(fg)
+        fg_client = self._get_client_rect(fg)
+
+        # Child texts
+        visible, all_texts = self._enumerate_child_texts(hwnd)
+
+        # Status bar (SB_GETTEXT on status bar controls is complex; leave empty for now)
+        status_bar = ""
+
+        return {
+            "title": title,
+            "class": class_name,
+            "exe": exe,
+            "pid": pid.value,
+            "hwnd": hwnd,
+            "mouse_screen": (mx, my),
+            "mouse_window": (win_rel_x, win_rel_y),
+            "mouse_client": (client_rel_x, client_rel_y),
+            "color": color_hex,
+            "control": ctrl_info,
+            "active_screen": (fg_rect[0], fg_rect[1], fg_rect[2]-fg_rect[0], fg_rect[3]-fg_rect[1]),
+            "active_client": (0, 0, fg_client[2], fg_client[3]),
+            "status_bar": status_bar,
+            "visible": visible,
+            "all_text": all_texts,
+        }
+
+    def _get_window_text(self, hwnd):
+        length = user32.GetWindowTextLengthW(hwnd)
+        if length <= 0:
+            return ""
+        buf = ctypes.create_unicode_buffer(length + 1)
+        user32.GetWindowTextW(hwnd, buf, length + 1)
+        return buf.value
+
+    def _get_class_name(self, hwnd):
+        buf = ctypes.create_unicode_buffer(256)
+        user32.GetClassNameW(hwnd, buf, 256)
+        return buf.value
+
+    def _get_exe_from_pid(self, pid):
+        if not pid:
+            return ""
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            return ""
+        try:
+            size = wintypes.DWORD(260)
+            buf = ctypes.create_unicode_buffer(size.value)
+            if kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+                return os.path.basename(buf.value) or ""
+            return ""
+        finally:
+            kernel32.CloseHandle(handle)
+
+    def _get_window_rect(self, hwnd):
+        rect = wintypes.RECT()
+        if user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+            return (rect.left, rect.top, rect.right, rect.bottom)
+        return (0, 0, 0, 0)
+
+    def _get_client_rect(self, hwnd):
+        rect = wintypes.RECT()
+        if user32.GetClientRect(hwnd, ctypes.byref(rect)):
+            return (rect.left, rect.top, rect.right, rect.bottom)
+        return (0, 0, 0, 0)
+
+    def _get_pixel_color(self, x, y):
+        hdc = user32.GetDC(0)
+        try:
+            color = user32.GetPixel(hdc, x, y)
+            if color == 0xFFFFFFFF:
+                return "N/A"
+            r = color & 0xFF
+            g = (color >> 8) & 0xFF
+            b = (color >> 16) & 0xFF
+            return f"{color:06X} (Red={r:X} Green={g:X} Blue={b:X})"
+        finally:
+            user32.ReleaseDC(0, hdc)
+
+    def _enumerate_child_texts(self, parent_hwnd):
+        visible = []
+        all_texts = []
+
+        def enum_proc(hwnd, _):
+            text = self._get_window_text(hwnd)
+            if text:
+                all_texts.append(text)
+                if user32.IsWindowVisible(hwnd):
+                    visible.append(text)
+            return True
+
+        WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
+        user32.EnumChildWindows(parent_hwnd, WNDENUMPROC(enum_proc), 0)
+        return "\n".join(visible[:50]), "\n".join(all_texts[:50])
+
+    def _gather_darwin(self):
+        # Basic macOS fallback using Quartz
+        if sys.platform == "darwin":
+            try:
+                mouse_loc = Quartz.CGEventGetLocation(Quartz.CGEventCreate(None))
+                mx, my = int(mouse_loc.x), int(mouse_loc.y)
+            except Exception:
+                mx = my = 0
+        else:
+            mx = my = 0
+
+        return {
+            "title": "(macOS support limited)",
+            "class": "",
+            "exe": "",
+            "pid": 0,
+            "hwnd": 0,
+            "mouse_screen": (mx, my),
+            "mouse_window": (0, 0),
+            "mouse_client": (0, 0),
+            "color": "N/A",
+            "control": "ClassNN:\t(n/a on macOS)\nText:\nScreen:\nClient:",
+            "active_screen": (0, 0, 0, 0),
+            "active_client": (0, 0, 0, 0),
+            "status_bar": "",
+            "visible": "",
+            "all_text": "",
+        }
+
+    def _gather_generic(self):
+        return {
+            "title": "(Window Spy is best on Windows)",
+            "class": "",
+            "exe": "",
+            "pid": 0,
+            "hwnd": 0,
+            "mouse_screen": (0, 0),
+            "mouse_window": (0, 0),
+            "mouse_client": (0, 0),
+            "color": "N/A",
+            "control": "",
+            "active_screen": (0, 0, 0, 0),
+            "active_client": (0, 0, 0, 0),
+            "status_bar": "",
+            "visible": "",
+            "all_text": "",
+        }
+
+    def _render(self, info):
+        win_lines = (
+            f"{info['title']}\n"
+            f"ahk_class {info['class']}\n"
+            f"ahk_exe {info['exe']}\n"
+            f"ahk_pid {info['pid']}\n"
+            f"ahk_id {info['hwnd']}"
+        )
+        self._set_text(self.win_text, win_lines)
+
+        mx, my = info["mouse_screen"]
+        wx, wy = info["mouse_window"]
+        cx, cy = info["mouse_client"]
+        mouse_lines = (
+            f"Screen:\t{mx}, {my}\n"
+            f"Window:\t{wx}, {wy}\n"
+            f"Client:\t{cx}, {cy} (default)\n"
+            f"Color:\t{info['color']}"
+        )
+        self._set_text(self.mouse_text, mouse_lines)
+
+        self._set_text(self.ctrl_text, info["control"])
+
+        ax, ay, aw, ah = info["active_screen"]
+        acx, acy, acw, ach = info["active_client"]
+        active_lines = (
+            f"Screen:\tx: {ax}  y: {ay}  w: {aw}  h: {ah}\n"
+            f"Client:\tx: {acx}  y: {acy}  w: {acw}  h: {ach}"
+        )
+        self._set_text(self.active_text, active_lines)
+
+        self._set_text(self.status_text, info["status_bar"] or "(none)")
+        self._set_text(self.visible_text, info["visible"] or "(none)")
+        self._set_text(self.all_text, info["all_text"] or "(none)")
+
 # Status Overlay
 class StatusOverlay:
     """Encapsulates the text-based status overlay (v1 → v3 refactor)."""
@@ -1477,6 +2020,11 @@ class Playback(tk.Tk):
                 skip_until = self.cmd_if(line_count, result, _script)
                 continue
 
+            # Legacy if
+            # if Condition
+            if processed_line.startswith("if"):
+                legacy_if_condition = current_line.lstrip("if").lstrip("(").rstrip(")")
+                self.execute_script(line_count + 1, line_count + 1)
             # Loop, Files, Directory
             loop_files_pattern = r'(?mi)^\s*Loop\s*,\s*Files\s*,\s*(.*?)(?:\s*,\s*([^{]*?))?\s*\{'
             is_loop_files = re.match(loop_files_pattern, current_line)
@@ -1645,6 +2193,22 @@ class Playback(tk.Tk):
             # SplitPath, InputVar, OutFileName, OutDir, OutExtension, OutNameNoExt, OutDrive
             if processed_line.startswith("splitpath"):
                 self.cmd_splitpath(current_line)
+            # Flow control / conditionals
+            # IfMsgBox, Yes / IfMsgBox, No
+            if processed_line.startswith("ifmsgbox"):
+                arguments = [p.strip() for p in current_line.split(",")]
+                expected_button = arguments[1].strip().lower() if len(arguments) > 1 else ""
+                msgbox_result = self.builtin_variables.get("msgbox_result", False)
+                # messagebox.askyesno returns True for Yes, False for No
+                if isinstance(msgbox_result, bool):
+                    actual_button = "yes" if msgbox_result else "no"
+                else:
+                    actual_button = str(msgbox_result).lower()
+                result = (actual_button == expected_button)
+                skip_until = self.cmd_if(line_count, result, _script)
+                continue
+
+            # Dialogs / MessageBox
             # MsgBox, Options, Title, Text
             if processed_line.startswith("msgbox"):
                 arguments = [p.strip() for p in current_line.split(",", 3)]
@@ -1678,64 +2242,38 @@ class Playback(tk.Tk):
                     self.builtin_variables["msgbox_result"] = messagebox.askyesno(msgbox_title, msgbox_text)
                 else:
                     messagebox.showerror(msgbox_title, msgbox_text)
-            # IfMsgBox, Yes / IfMsgBox, No
-            if processed_line.startswith("ifmsgbox"):
-                arguments = [p.strip() for p in current_line.split(",")]
-                expected_button = arguments[1].strip().lower() if len(arguments) > 1 else ""
-                msgbox_result = self.builtin_variables.get("msgbox_result", False)
-                # messagebox.askyesno returns True for Yes, False for No
-                if isinstance(msgbox_result, bool):
-                    actual_button = "yes" if msgbox_result else "no"
-                else:
-                    actual_button = str(msgbox_result).lower()
-                result = (actual_button == expected_button)
-                skip_until = self.cmd_if(line_count, result, _script)
-                continue
-
+            # File I/O
             if processed_line.startswith("filedelete"):
                 arguments = [p.strip() for p in current_line.split(",")]
                 variable = arguments[1]
                 if "%" in variable:
                     variable = self.handle_variable(variable)
                 os.remove(variable)
-            if processed_line.startswith("outputdebug"):
-                print(self.handle_variable(current_line.strip("OutputDebug, ")) if "%" in processed_line else current_line)
-            if processed_line.startswith("pixelsearch"):
-                self.cmd_pixelsearch(current_line)
-            if processed_line.startswith("pixelgetcolor"):
-                self.cmd_pixelgetcolor(current_line)
-            if processed_line.startswith("tooltip"):
-                # ToolTip, Current Task: Beginning Alignment, %ToolTipX%, %ToolTip6%, 6
-                arguments = [p.strip() for p in current_line.split(",")]
-                try:
-                    self.status_overlay.set_line(self.handle_variable(arguments[1]), row=int(arguments[4])-4)
-                except Exception as e:
-                    pass
-
-            if processed_line.startswith("send"):
-                self._cmd_send(current_line)
-            if processed_line.startswith("click"):
-                self._cmd_click(current_line)
-            if processed_line.startswith("sleep"):
-                error = self._cmd_sleep(current_line)
-                if error != 0:
-                    messagebox.showerror(f"Error at line_count {line_count + 1}", f"Error at line_count {line_count + 1}\n{error}")
-            if processed_line.startswith("mousemove"):
-                self._cmd_mousemove(current_line)
-            if processed_line.startswith("mousegetpos"):
-                error = self._cmd_mousegetpos(current_line)
-                if error != 0:
-                    messagebox.showerror(f"Error at line_count {line_count + 1}", f"Error at line_count {line_count + 1}\nError in MouseGetPos: {e}")
-            # Hotkey, Hotkey, Label, Status
-            if processed_line.startswith("hotkey"):
-                self.cmd_hotkey(current_line)
             # IniRead, OutputVar, Filename, Section, Key, Default=ERROR
             # IniWrite, Value, Filename, Section, Key
             if processed_line.startswith("ini"):
                 self.cmd_ini(current_line, next_line)
+            # FileSelectFile, selectedFile, 3,, Import Config, Config Files (*.json; *.ini)
+            if processed_line.startswith("fileselectfile"):
+                arguments = [p.strip() for p in current_line.split(",")]
+                is_function_call = re.match(function_pattern, arguments[5])
+                if is_function_call:
+                    file_hint = is_function_call.group(1)
+                    file_type = is_function_call.group(2)
+                else:
+                    file_hint = arguments[5]
+                    file_type = "*.txt"
+                file = filedialog.askopenfilename(title="Select a file", filetypes=[(file_hint, file_type), ("All files", "*.*")])
+                self.local_variables[arguments[1]] = file
+                self.local_variables["ErrorLevel"] = 1 if not file else 0
+            # GUI
             # GuiControl, Subcommand, Control, Value
             if processed_line.startswith("guicontrol"):
                 self.cmd_guicontrol(current_line)
+            # Gui, Action
+            if processed_line.startswith("gui") and not processed_line.startswith("guicontrol"):
+                self.cmd_gui(current_line)
+            # Window management
             # WinActivate, Window
             if processed_line.startswith("winactivate"):
                 self.cmd_winactivate(current_line)
@@ -1745,13 +2283,47 @@ class Playback(tk.Tk):
             # WinGetPos, OutX, OutY, OutWidth, OutHeight [, WinTitle]
             if processed_line.startswith("wingetpos"):
                 self.cmd_wingetpos(current_line)
-            # Gui, Action
-            if processed_line.startswith("gui") and not processed_line.startswith("guicontrol"):
-                self.cmd_gui(current_line)
+            # Keyboard / Mouse input
+            if processed_line.startswith("send"):
+                self._cmd_send(current_line)
+            if processed_line.startswith("click"):
+                self._cmd_click(current_line)
+            if processed_line.startswith("mousemove"):
+                self._cmd_mousemove(current_line)
+            if processed_line.startswith("mousegetpos"):
+                error = self._cmd_mousegetpos(current_line)
+                if error != 0:
+                    messagebox.showerror(f"Error at line_count {line_count + 1}", f"Error at line_count {line_count + 1}\nError in MouseGetPos: {error}")
             # SetKeyDelay, Delay
             if processed_line.startswith("setkeydelay"):
                 parts = [x.strip() for x in current_line.split(",")]
                 self.key_delay = int(parts[1])
+            # Hotkeys
+            # Hotkey, Hotkey, Label, Status
+            if processed_line.startswith("hotkey"):
+                self.cmd_hotkey(current_line)
+            # Pixel / Color
+            if processed_line.startswith("pixelsearch"):
+                self.cmd_pixelsearch(current_line)
+            if processed_line.startswith("pixelgetcolor"):
+                self.cmd_pixelgetcolor(current_line)
+            # Overlay / ToolTip
+            if processed_line.startswith("tooltip"):
+                # ToolTip, Current Task: Beginning Alignment, %ToolTipX%, %ToolTip6%, 6
+                arguments = [p.strip() for p in current_line.split(",")]
+                try:
+                    self.status_overlay.set_line(self.handle_variable(arguments[1]), row=int(arguments[4])-4)
+                except Exception as e:
+                    pass
+
+            # Timing / Debug
+            if processed_line.startswith("sleep"):
+                error = self._cmd_sleep(current_line)
+                if error != 0:
+                    messagebox.showerror(f"Error at line_count {line_count + 1}", f"Error at line_count {line_count + 1}\n{error}")
+            if processed_line.startswith("outputdebug"):
+                print(self.handle_variable(current_line.strip("OutputDebug, ")) if "%" in processed_line else current_line)
+            # App lifecycle
             # Reload
             if processed_line.startswith("reload"):
                 if sys.platform == "win32":
@@ -5174,5 +5746,6 @@ if __name__ == "__main__":
     if open_mode == "Main Menu":
         app = MainGUI()
         app.mainloop()
+
     elif open_mode == "Playback":
         playback = Playback(playback_path)

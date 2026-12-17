@@ -50,8 +50,6 @@ try:
 except:
     open_mode = "Editor"
     folder_path = os.getcwd()
-playback_path = "Solar Fishing Lite.ahk"
-open_mode = "Playback"
 # Other Functions And Classes
 def open_link(url):
     webbrowser.open(url)

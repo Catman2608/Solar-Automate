@@ -3,9 +3,7 @@ cd /Users/YourName/directory/SolarFishing
 Step 2: Convert to application
 
 macOS command:
-pyinstaller --onedir --windowed \
---icon="icon.icns" \
-"SolarAutomateV3.py"
+pyinstaller SolarAutomate.spec
 
 Windows command:
 pyinstaller --onefile --windowed \
