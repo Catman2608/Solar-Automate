@@ -1132,7 +1132,6 @@ class AhkEditor:
 
         content = editor.get("1.0", "end-1c")
         # Case-insensitive replace all.
-        import re
         pattern = re.compile(re.escape(query), re.IGNORECASE)
         new_content, count = pattern.subn(replacement, content)
         if count:
@@ -1470,16 +1469,6 @@ class WindowSpy:
                 return bool(user32.GetAsyncKeyState(VK_SHIFT) & 0x8000) or bool(user32.GetAsyncKeyState(VK_CONTROL) & 0x8000)
             except Exception:
                 return False
-
-        # Fallback: check via pynput (less reliable for "currently held")
-        try:
-            from pynput.keyboard import Key
-            # We don't have a global listener here; approximate by checking recent state is hard.
-            # For non-Windows, just never freeze automatically.
-            return False
-
-        except Exception:
-            return False
 
     def _gather_info(self):
         if sys.platform == "win32":

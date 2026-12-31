@@ -6,7 +6,7 @@ You are free to study, modify, and redistribute this software. If you distribute
 
 AutoHotkey is a trademark of its respective owners. This project is not affiliated with or endorsed by the AutoHotkey Foundation.
 
-# Solar Automate V3
+# Solar Automate
 
 Pre-built versions are available for supported platforms on the official releases page:
 
@@ -112,7 +112,7 @@ from pynput import keyboard, mouse
 from pynput.keyboard import Controller as KeyboardController
 from pynput.mouse import Controller as MouseController, Button
 
-import cv2, numpy as np, mss
+import numpy as np, mss
 if sys.platform == "win32":
     import ctypes, wintypes
 
