@@ -1,6 +1,3 @@
-"""
-Find NotImplementedError to fix all bugs
-"""
 # Imports
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
@@ -15,6 +12,7 @@ import math
 import threading
 import time
 import subprocess
+import shutil
 import mss
 from pathlib import Path
 # Keyboard and Mouse clicks (platform-specific)
@@ -54,8 +52,6 @@ if len(sys.argv) > 1 and os.path.isfile(sys.argv[1]):
 else:
     open_mode = "Main Menu"
     playback_path = os.getcwd()
-# open_mode = "Playback"
-# playback_path = "Solar Fishing Lite.ahk"
 # Other functions and classes
 def open_link(url):
     webbrowser.open(url)
@@ -615,10 +611,14 @@ class MainGUI(tk.Tk):
                         darkcolor=self.text_color,
                         relief="solid",
                         borderwidth=1)
+
     def build_overview_tab(self):
         tk.Label(self.overview_tab, text="Overview", font=("Segoe UI", 9, "bold")).place(x=10, y=10) # Compatibility Options 
+        file_management = ttk.LabelFrame(self.overview_tab, text="File Management")
+        file_management.place(x=10, y=30, width=300, height=150)
+        tk.Button(file_management, text="Open AHK file", command=self.open_ahk).place(x=20, y=25, width=200)
         ahk_tools = ttk.LabelFrame(self.overview_tab, text="AHK Tools")
-        ahk_tools.place(x=10, y=30, width=610, height=150)
+        ahk_tools.place(x=320, y=30, width=300, height=150)
         tk.Button(ahk_tools, text="AHK Visual Editor", command=self.ahk_editor.show).place(x=20, y=25, width=200)
         tk.Button(ahk_tools, text="AHK To Python", command=self.ahk_converter.show).place(x=20, y=60, width=200)
         tk.Button(ahk_tools, text="Window Spy", command=self.window_spy.show).place(x=20, y=95, width=200)
@@ -667,6 +667,27 @@ class MainGUI(tk.Tk):
         combo_var = tk.StringVar()
         combobox2 = ttk.Combobox(compatibility_options, state="readonly", values=("Allow", "Forbid"), textvariable=combo_var)
         combobox2.place(x=160, y=55, width=100)
+    def open_ahk(self):
+        chosen_path = filedialog.askopenfilename(
+            title="Open AHK",
+            initialdir=".",
+            filetypes=[
+                ("AutoHotKey Script", "*.ahk"),
+                ("Everything", "*.*")
+            ],
+        )
+
+        if not chosen_path:
+            return
+
+        if sys.platform == "win32":
+            # Wrap script path in quotes to prevent compilation issues
+            args = [sys.executable, f'"{sys.argv[0]}"', chosen_path] + sys.argv[1:]
+            os.execv(sys.executable, args)
+        else:
+            # Do not quote paths on macOS/Linux
+            args = [sys.executable, sys.argv[0], chosen_path] + sys.argv[1:]
+            os.execv(sys.executable, args)
 # AHK Editor
 class AhkEditor:
     def __init__(self, master):
@@ -681,7 +702,7 @@ class AhkEditor:
         self.editor = None
         self.editor_frame = None
         self.editor_path = None
-        self.editor_encoding = "UTF-8"
+        self.editor_encoding = "UTF-8 with BOM"
         self.editor_title = "Untitled"
         self.editor_hscroll = None
         self._zoom_size = 11
@@ -738,7 +759,7 @@ class AhkEditor:
         self.status_bar.pack(side="bottom", fill="x", padx=10, pady=(0, 5))
         self.zoom_label = tk.Label(self.status_bar, text="Zoom: 100%", anchor="w", padx=8)
         self.zoom_label.pack(side="left")
-        self.encoding_label = tk.Label(self.status_bar, text="UTF-8", anchor="e", padx=8)
+        self.encoding_label = tk.Label(self.status_bar, text="UTF-8 with BOM", anchor="e", padx=8)
         self.encoding_label.pack(side="right")
         self.build_find_bar()
         # Ensure find bar starts hidden.
@@ -819,28 +840,27 @@ class AhkEditor:
         self.editor = editor
         self.editor_hscroll = hscroll
         self.editor_path = None
-        self.editor_encoding = "UTF-8"
+        self.editor_encoding = "UTF-8 with BOM"
         self.editor_title = "Untitled"
         self._update_window_title()
         editor.focus_set()
-
     def _update_window_title(self):
         title = self.editor_title or "Untitled"
         self.window.title(f"Script Editor - {title}")
-
     # Compatibility helpers (single editor)
     def current_tab(self):
         """Return a dict describing the single editor (for remaining callers)."""
         if self.editor is None:
             return None
+
         return {
+
             "editor": self.editor,
             "path": self.editor_path,
             "title": self.editor_title,
             "encoding": self.editor_encoding,
             "hscroll": self.editor_hscroll,
         }
-
     @property
     def text_editor(self):
         """The single Text widget."""
@@ -907,22 +927,22 @@ class AhkEditor:
         """Clear the single editor for a new document."""
         if self.editor is None:
             return
+
         content = self.editor.get("1.0", "end-1c")
         if content.strip():
             if not messagebox.askyesno("New", "Discard current contents?", parent=self.window):
                 return
+
         self.editor.delete("1.0", "end")
         self.editor_path = None
-        self.editor_encoding = "UTF-8"
+        self.editor_encoding = "UTF-8 with BOM"
         self.editor_title = "Untitled"
         self._update_window_title()
         self._update_status_bar()
         self.editor.focus_set()
-
     def new_window(self):
         # Opens another independent editor window on the same master.
         AhkEditor(self.master)
-
     def open_file(self):
         file_path = filedialog.askopenfilename(
             parent=self.window,
@@ -935,7 +955,7 @@ class AhkEditor:
         try:
             with open(file_path, "r", encoding="utf-8-sig") as file:
                 content = file.read()
-            encoding = "UTF-8"
+            encoding = "UTF-8 with BOM"
         except UnicodeDecodeError:
             try:
                 with open(file_path, "r", encoding="cp1252") as file:
@@ -944,12 +964,14 @@ class AhkEditor:
             except Exception as e:
                 messagebox.showerror("Open File", f"Could not open the file:\n\n{e}", parent=self.window)
                 return
+
         except Exception as e:
             messagebox.showerror("Open File", f"Could not open the file:\n\n{e}", parent=self.window)
             return
 
         if self.editor is None:
             return
+
         self.editor.delete("1.0", "end")
         self.editor.insert("1.0", content)
         self.editor_path = file_path
@@ -958,7 +980,6 @@ class AhkEditor:
         self._update_window_title()
         self._update_status_bar()
         self.editor.focus_set()
-
     def _save_tab(self, tab, force_dialog=False):
         """Save the single editor. Returns True on success."""
         file_path = self.editor_path
@@ -974,7 +995,7 @@ class AhkEditor:
 
         try:
             content = self.editor.get("1.0", "end-1c")
-            with open(file_path, "w", encoding="utf-8") as file:
+            with open(file_path, "w", encoding="utf-8-sig") as file:
                 file.write(content)
         except Exception as e:
             messagebox.showerror("Save File", f"Could not save the file:\n\n{e}", parent=self.window)
@@ -982,7 +1003,7 @@ class AhkEditor:
 
         self.editor_path = file_path
         self.editor_title = os.path.basename(file_path)
-        self.editor_encoding = "UTF-8"
+        self.editor_encoding = "UTF-8 with BOM"
         self._update_window_title()
         self._update_status_bar()
         return True
@@ -990,7 +1011,6 @@ class AhkEditor:
     def save_file(self):
         if self.editor is not None:
             self._save_tab(None)
-
     def save_file_as(self):
         if self.editor is not None:
             self._save_tab(None, force_dialog=True)
@@ -1170,16 +1190,17 @@ class AhkEditor:
         wrap = tk.WORD if self._word_wrap_var.get() else tk.NONE
         if self.editor is None:
             return
+
         self.editor.configure(wrap=wrap)
         hscroll = self.editor_hscroll
         if hscroll is None:
             return
+
         if wrap == tk.NONE:
             if not hscroll.winfo_ismapped():
                 hscroll.pack(side="bottom", fill="x", before=self.editor)
         else:
             hscroll.pack_forget()
-
     def _apply_font_size(self):
         if self.editor is not None:
             self.editor.configure(font=(self.editor_font, self._zoom_size))
@@ -1192,7 +1213,7 @@ class AhkEditor:
         # Zoom as a percentage of the default 11pt size.
         pct = int(round(self._zoom_size / 11 * 100))
         self.zoom_label.config(text=f"Zoom: {pct}%")
-        self.encoding_label.config(text=self.editor_encoding or "UTF-8")
+        self.encoding_label.config(text=self.editor_encoding or "UTF-8 with BOM")
     def zoom_in(self):
         if self._zoom_size < 48:
             self._zoom_size += 1
@@ -1206,7 +1227,6 @@ class AhkEditor:
         self._apply_font_size()
     def _show_about(self):
         messagebox.showinfo("About", "AutoHotKey Script Editor\nA lightweight tkinter-based editor.", parent=self.window)
-
     def start_recording(self):
         self.recording = True
         self.start_time = time.perf_counter()
@@ -1214,14 +1234,12 @@ class AhkEditor:
         self.actions.append("CoordMode, ToolTip, Screen")
         self.actions.append("CoordMode, Pixel, Screen")
         self.actions.append("CoordMode, Mouse, Screen")
-        
     def stop_recording(self):
         self.recording = False
         self.start_time = 0
         if self.actions:
             self._insert_recorded_actions(self.actions)
         self.actions = []
-
     def _insert_recorded_actions(self, actions):
         """Insert a completed recording into the Text widget."""
         if not actions:
@@ -1233,39 +1251,40 @@ class AhkEditor:
         self.text_editor.insert("end-1c", "\n".join(actions))
         self.text_editor.see("end")
         self.text_editor.focus_set()
-
     def on_press(self, key):
         if not self.recording:
             return
+
         current_time = time.perf_counter()
         elapsed_time = current_time - self.start_time
         self.start_time = time.perf_counter()
         self.actions.append(f"Sleep, {int(elapsed_time * 1000)}")
         self.actions.append(f"Send, {key} down")
-
     def on_release(self, key):
         if not self.recording:
             return
+
         current_time = time.perf_counter()
         elapsed_time = current_time - self.start_time
         self.start_time = time.perf_counter()
         self.actions.append(f"Sleep, {int(elapsed_time * 1000)}")
         self.actions.append(f"Send, {key} up")
-
     def on_move(self, x, y):
         if not self.recording:
             return
+
         current_time = time.perf_counter()
         elapsed_time = current_time - self.start_time
         if int(elapsed_time * 1000) < 30:
             return
+
         self.start_time = time.perf_counter()
         self.actions.append(f"Sleep, {int(elapsed_time * 1000)}")
         self.actions.append(f"MouseMove, {x}, {y}, 1")
-
     def on_click(self, x, y, button, pressed):
         if not self.recording:
             return
+
         current_time = time.perf_counter()
         elapsed_time = current_time - self.start_time
         self.start_time = time.perf_counter()
@@ -1278,17 +1297,17 @@ class AhkEditor:
         ahk_button = button_map.get(button_name)
         if ahk_button is None:
             return
+
         self.actions.append(f"Sleep, {int(elapsed_time * 1000)}")
         self.actions.append(f"Click, {x}, {y}, {'Down' if pressed else 'Up'}, {ahk_button}")
-
     def on_scroll(self, x, y, dx, dy):
         """Record mouse-wheel events."""
         if not self.recording:
             return
+
         current_time = time.perf_counter()
         elapsed_time = current_time - self.start_time
         self.start_time = time.perf_counter()
-
         # Ahk-Compatible Wheel Commands.
         self.actions.append(f"Sleep, {int(elapsed_time * 1000)}")
         if dy > 0:
@@ -1334,83 +1353,69 @@ class WindowSpy:
         self.frozen = False
         self.update_job = None
         self._last_hwnd = 0
-
         self.build_main_content()
         self.hide()
-
     def show(self):
         self.window.deiconify()
         self.window.lift()
         if self.update_job is None:
             self.schedule_update()
-
     def hide(self):
         if self.update_job is not None:
             try:
                 self.window.after_cancel(self.update_job)
             except Exception:
                 pass
+
             self.update_job = None
         self.window.withdraw()
-
     def build_main_content(self):
         root = ttk.Frame(self.window, padding=6)
         root.pack(fill="both", expand=True)
-
         # --- Window Title, Class and Process ---
         win_frame = ttk.LabelFrame(root, text="Window Title, Class and Process:", padding=4)
         win_frame.pack(fill="x", pady=(0, 6))
-
         top_row = ttk.Frame(win_frame)
         top_row.pack(fill="x")
         ttk.Checkbutton(
             top_row, text="Follow Mouse", variable=self.follow_mouse
         ).pack(side="right")
-
         self.win_text = tk.Text(
             win_frame, height=6, wrap="word", font=("Consolas", 9),
             relief="sunken", borderwidth=1
         )
         self.win_text.pack(fill="both", expand=True, pady=(4, 0))
         self._make_readonly(self.win_text)
-
         # --- Mouse Position ---
         mouse_frame = ttk.LabelFrame(root, text="Mouse Position:", padding=4)
         mouse_frame.pack(fill="x", pady=(0, 6))
         self.mouse_text = self._make_readonly_text(mouse_frame, height=4)
-
         # --- Control Under Mouse Position ---
         ctrl_frame = ttk.LabelFrame(root, text="Control Under Mouse Position:", padding=4)
         ctrl_frame.pack(fill="x", pady=(0, 6))
         self.ctrl_text = self._make_readonly_text(ctrl_frame, height=5)
-
         # --- Active Window Position ---
         active_frame = ttk.LabelFrame(root, text="Active Window Position:", padding=4)
         active_frame.pack(fill="x", pady=(0, 6))
         self.active_text = self._make_readonly_text(active_frame, height=3)
-
         # --- Status Bar Text ---
         status_frame = ttk.LabelFrame(root, text="Status Bar Text:", padding=4)
         status_frame.pack(fill="x", pady=(0, 6))
         self.status_text = self._make_readonly_text(status_frame, height=2)
-
         # --- Options ---
         opts = ttk.Frame(root)
         opts.pack(fill="x", pady=(0, 4))
         ttk.Checkbutton(
             opts, text="Slow TitleMatchMode", variable=self.slow_title_match
         ).pack(side="left")
-
         # --- Visible Text ---
         vis_frame = ttk.LabelFrame(root, text="Visible Text:", padding=4)
         vis_frame.pack(fill="both", expand=True, pady=(0, 4))
         self.visible_text = self._make_readonly_text(vis_frame, height=3)
-
         # --- All Text ---
         all_frame = ttk.LabelFrame(root, text="All Text:", padding=4)
         all_frame.pack(fill="both", expand=True, pady=(0, 4))
         self.all_text = self._make_readonly_text(all_frame, height=3)
-
         # --- Bottom note ---
         ttk.Label(
             root,
@@ -1418,7 +1423,6 @@ class WindowSpy:
             font=("Segoe UI", 8),
             foreground="#666666"
         ).pack(anchor="w")
-
     def _make_readonly_text(self, parent, height=4):
         txt = tk.Text(
             parent, height=height, wrap="word", font=("Consolas", 9),
@@ -1433,17 +1437,14 @@ class WindowSpy:
         widget.bind("<Key>", lambda e: "break")
         widget.bind("<Button-1>", lambda e: None)  # allow selection
         widget.config(state="normal")
-
     def _set_text(self, widget, content):
         widget.config(state="normal")
         widget.delete("1.0", "end")
         widget.insert("1.0", content)
         widget.mark_set("insert", "1.0")
         widget.see("1.0")
-
     def schedule_update(self):
         self.update_job = self.window.after(150, self.update_spy)
-
     def update_spy(self):
         if not self.window.winfo_exists() or not self.window.winfo_viewable():
             self.update_job = None
@@ -1461,50 +1462,51 @@ class WindowSpy:
             pass
 
         self.schedule_update()
-
     def _modifiers_held(self):
         if sys.platform == "win32":
             try:
                 VK_SHIFT = 0x10
                 VK_CONTROL = 0x11
-                return bool(user32.GetAsyncKeyState(VK_SHIFT) & 0x8000) or \
-                       bool(user32.GetAsyncKeyState(VK_CONTROL) & 0x8000)
+                return bool(user32.GetAsyncKeyState(VK_SHIFT) & 0x8000) or bool(user32.GetAsyncKeyState(VK_CONTROL) & 0x8000)
             except Exception:
                 return False
+
         # Fallback: check via pynput (less reliable for "currently held")
         try:
             from pynput.keyboard import Key
             # We don't have a global listener here; approximate by checking recent state is hard.
             # For non-Windows, just never freeze automatically.
             return False
+
         except Exception:
             return False
 
     def _gather_info(self):
         if sys.platform == "win32":
             return self._gather_win32()
+
         elif sys.platform == "darwin":
             return self._gather_darwin()
+
         else:
             return self._gather_generic()
 
     def _gather_win32(self):
+        if sys.platform != "win32":
+            return {}
+
         class POINT(ctypes.Structure):
             _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
-
         pt = POINT()
         user32.GetCursorPos(ctypes.byref(pt))
         mx, my = pt.x, pt.y
-
         # Window under cursor (or active if not following mouse)
         if self.follow_mouse.get():
             hwnd = user32.WindowFromPoint(pt)
         else:
             hwnd = user32.GetForegroundWindow()
-
         if not hwnd:
             hwnd = user32.GetForegroundWindow()
-
         # Skip our own Spy window
         try:
             spy_hwnd = int(self.window.winfo_id())
@@ -1514,35 +1516,29 @@ class WindowSpy:
             pass
 
         self._last_hwnd = hwnd
-
         # Window info
         title = self._get_window_text(hwnd)
         class_name = self._get_class_name(hwnd)
         pid = wintypes.DWORD()
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
         exe = self._get_exe_from_pid(pid.value)
-
         # Rects
         win_rect = self._get_window_rect(hwnd)
         client_rect = self._get_client_rect(hwnd)
         # Client origin in screen coords
         client_origin = POINT()
         user32.ClientToScreen(hwnd, ctypes.byref(client_origin))
-
         # Mouse relative
         win_rel_x = mx - win_rect[0]
         win_rel_y = my - win_rect[1]
         client_rel_x = mx - client_origin.x
         client_rel_y = my - client_origin.y
-
         # Color at cursor
         color_hex = self._get_pixel_color(mx, my)
-
         # Control under mouse
         ctrl_hwnd = user32.RealChildWindowFromPoint(hwnd, pt) if hasattr(user32, "RealChildWindowFromPoint") else 0
         if not ctrl_hwnd or ctrl_hwnd == hwnd:
             ctrl_hwnd = user32.ChildWindowFromPoint(hwnd, pt)
-
         ctrl_info = ""
         if ctrl_hwnd and ctrl_hwnd != hwnd:
             ctrl_class = self._get_class_name(ctrl_hwnd)
@@ -1559,19 +1555,16 @@ class WindowSpy:
             )
         else:
             ctrl_info = "ClassNN:\t(none)\nText:\nScreen:\nClient:"
-
         # Active window position (foreground)
         fg = user32.GetForegroundWindow()
         fg_rect = self._get_window_rect(fg)
         fg_client = self._get_client_rect(fg)
-
         # Child texts
         visible, all_texts = self._enumerate_child_texts(hwnd)
-
         # Status bar (SB_GETTEXT on status bar controls is complex; leave empty for now)
         status_bar = ""
-
         return {
+
             "title": title,
             "class": class_name,
             "exe": exe,
@@ -1588,66 +1581,92 @@ class WindowSpy:
             "visible": visible,
             "all_text": all_texts,
         }
-
     def _get_window_text(self, hwnd):
+        if sys.platform != "win32":
+            return 0
+
         length = user32.GetWindowTextLengthW(hwnd)
         if length <= 0:
             return ""
+
         buf = ctypes.create_unicode_buffer(length + 1)
         user32.GetWindowTextW(hwnd, buf, length + 1)
         return buf.value
 
     def _get_class_name(self, hwnd):
+        if sys.platform != "win32":
+            return 2
+
         buf = ctypes.create_unicode_buffer(256)
         user32.GetClassNameW(hwnd, buf, 256)
         return buf.value
 
     def _get_exe_from_pid(self, pid):
+        if sys.platform != "win32":
+            return ""
+
         if not pid:
             return ""
+
         PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
         kernel32 = ctypes.windll.kernel32
         handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
         if not handle:
             return ""
+
         try:
             size = wintypes.DWORD(260)
             buf = ctypes.create_unicode_buffer(size.value)
             if kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
                 return os.path.basename(buf.value) or ""
+
             return ""
+
         finally:
             kernel32.CloseHandle(handle)
-
     def _get_window_rect(self, hwnd):
+        if sys.platform != "win32":
+            return (0, 0, 0, 0)
+
         rect = wintypes.RECT()
         if user32.GetWindowRect(hwnd, ctypes.byref(rect)):
             return (rect.left, rect.top, rect.right, rect.bottom)
+
         return (0, 0, 0, 0)
 
     def _get_client_rect(self, hwnd):
+        if sys.platform != "win32":
+            return (0, 0, 0, 0)
+
         rect = wintypes.RECT()
         if user32.GetClientRect(hwnd, ctypes.byref(rect)):
             return (rect.left, rect.top, rect.right, rect.bottom)
+
         return (0, 0, 0, 0)
 
     def _get_pixel_color(self, x, y):
+        if sys.platform != "win32":
+            return
+
         hdc = user32.GetDC(0)
         try:
             color = user32.GetPixel(hdc, x, y)
             if color == 0xFFFFFFFF:
                 return "N/A"
+
             r = color & 0xFF
             g = (color >> 8) & 0xFF
             b = (color >> 16) & 0xFF
             return f"{color:06X} (Red={r:X} Green={g:X} Blue={b:X})"
+
         finally:
             user32.ReleaseDC(0, hdc)
-
     def _enumerate_child_texts(self, parent_hwnd):
+        if sys.platform != "win32":
+            return
+
         visible = []
         all_texts = []
-
         def enum_proc(hwnd, _):
             text = self._get_window_text(hwnd)
             if text:
@@ -1670,8 +1689,8 @@ class WindowSpy:
                 mx = my = 0
         else:
             mx = my = 0
-
         return {
+
             "title": "(macOS support limited)",
             "class": "",
             "exe": "",
@@ -1688,9 +1707,9 @@ class WindowSpy:
             "visible": "",
             "all_text": "",
         }
-
     def _gather_generic(self):
         return {
+
             "title": "(Window Spy is best on Windows)",
             "class": "",
             "exe": "",
@@ -1707,7 +1726,6 @@ class WindowSpy:
             "visible": "",
             "all_text": "",
         }
-
     def _render(self, info):
         win_lines = (
             f"{info['title']}\n"
@@ -1717,7 +1735,6 @@ class WindowSpy:
             f"ahk_id {info['hwnd']}"
         )
         self._set_text(self.win_text, win_lines)
-
         mx, my = info["mouse_screen"]
         wx, wy = info["mouse_window"]
         cx, cy = info["mouse_client"]
@@ -1728,9 +1745,7 @@ class WindowSpy:
             f"Color:\t{info['color']}"
         )
         self._set_text(self.mouse_text, mouse_lines)
-
         self._set_text(self.ctrl_text, info["control"])
-
         ax, ay, aw, ah = info["active_screen"]
         acx, acy, acw, ach = info["active_client"]
         active_lines = (
@@ -1738,98 +1753,9 @@ class WindowSpy:
             f"Client:\tx: {acx}  y: {acy}  w: {acw}  h: {ach}"
         )
         self._set_text(self.active_text, active_lines)
-
         self._set_text(self.status_text, info["status_bar"] or "(none)")
         self._set_text(self.visible_text, info["visible"] or "(none)")
         self._set_text(self.all_text, info["all_text"] or "(none)")
-
-# Status Overlay
-class StatusOverlay:
-    """Encapsulates the text-based status overlay (v1 → v3 refactor)."""
-    def __init__(self, parent_app):
-        self.parent_app = parent_app
-        self.window = None
-        self.labels = {}
-    def init_window(self):
-        """Create and initialize the overlay window."""
-        if self.window and self.window.winfo_exists():
-            return
-
-        self.window = tk.Toplevel(self.parent_app)
-        self.window.title("Status Overlay")
-        # Position (Top-Left Like V1)
-        self.window.geometry(f"260x200+20+40")
-        # General settings for Windows and macOS compatibility
-        self.window.attributes("-topmost", True)
-        self.window.configure(bg="black")
-        # Disable Interaction On Windows (Same Intent As V1)
-        if sys.platform == "win32":
-            try:
-                self.window.attributes("-disabled", True)
-            except:
-                pass
-
-        # Grid Config
-        self.window.grid_columnconfigure(0, weight=1)
-        # Title
-        title = tk.Label(
-            self.window,
-            text="Status Overlay",
-            fg="#ca0000",
-            bg="black",
-            font=("Segoe UI", 12, "bold")
-        )
-        title.grid(row=0, column=0, pady=(8, 2), sticky="n")
-        # Create 7 Status Lines (Changed From 5 To 7)
-        for row in range(1, 8):
-            lbl = tk.Label(
-                self.window,
-                text="sample",
-                fg="white",
-                bg="black",
-                font=("Segoe UI", 10)
-            )
-            lbl.grid(row=row, column=0, sticky="n")
-            self.labels[row] = lbl
-    # Lifecycle
-    def show(self):
-        """Show the overlay."""
-        self.init_window()
-        if self.window and self.window.winfo_exists():
-            self.window.deiconify()
-            self.window.lift()
-    def hide(self):
-        """Hide the overlay."""
-        if self.window and self.window.winfo_exists():
-            self.window.withdraw()
-    def destroy(self):
-        """Destroy overlay completely."""
-        if self.window and self.window.winfo_exists():
-            self.window.destroy()
-        self.window = None
-        self.labels.clear()
-    # Content Control
-    def set_line(self, text, row=1):
-        """Set text for a specific row (like ToolTip)."""
-        if not self.window or not self.window.winfo_exists():
-            return
-
-        lbl = self.labels.get(row)
-        if not lbl:
-            return
-
-        def _update():
-            lbl.config(text=text)
-        lbl.after(0, _update)
-    def clear(self):
-        """Clear all lines."""
-        if not self.window or not self.window.winfo_exists():
-            return
-
-        def _clear():
-            for lbl in self.labels.values():
-                lbl.config(text="")
-        self.window.after(0, _clear)
 # AHK playback
 class Playback(tk.Tk):
     def __init__(self, playback_path):
@@ -1896,8 +1822,6 @@ class Playback(tk.Tk):
         self.load_cache = {}
         self.save_cache = []
         self.cached_file = ""
-        self.status_overlay = StatusOverlay(self)
-        self.status_overlay.show()
         # 4. Hotkey & Listener Setup
         # Unified Hotkey Registry: Normalized_Key -> Label_Name (Str) Or Body Lines (List)
         # Presence in the dict means the hotkey is enabled. Hotkey, ..., off deletes the entry.
@@ -2009,6 +1933,22 @@ class Playback(tk.Tk):
             # Hashtag commands
             if processed_line.startswith("#"):
                 self._cmd_directives(current_line)
+            # IfExist / IfNotExist — must precede the generic `if` handler.
+            if processed_line.startswith("ifexist"):
+                skip_until = self._cmd_ifexist(current_line, negate=False)
+                if skip_until == -1:
+                    # Condition true: run the body normally.
+                    continue
+
+                continue
+
+            if processed_line.startswith("ifnotexist"):
+                skip_until = self._cmd_ifexist(current_line, negate=True)
+                if skip_until == -1:
+                    continue
+
+                continue
+
             # if (Condition)
             if_pattern = r'(?mi)^\s*if\s+(.+?)\s*$'
             is_if = re.match(if_pattern, current_line)
@@ -2056,6 +1996,36 @@ class Playback(tk.Tk):
                 # cmd_loop already runs the body loop_count times (or until Break).
                 # Jump past the matching } so the body is not run an extra time.
                 skip_until = self.cmd_loop(line_count, loop_count, _script)
+                continue
+
+            # Loop, Read, FileName { ... }
+            loop_read_pattern = r'(?mi)^\s*Loop\s*,\s*Read\s*,\s*([^{]+?)\s*\{'
+            is_loop_read = re.match(loop_read_pattern, current_line)
+            brace_next_line_read = False
+            if not is_loop_read:
+                is_loop_read = re.match(loop_read_pattern, f"{current_line} {next_line}")
+                brace_next_line_read = bool(is_loop_read)
+            if is_loop_read:
+                file_path = is_loop_read.group(1).strip()
+                skip_until = self.cmd_loop_read(line_count + brace_next_line_read, file_path, _script)
+                continue
+
+            # Loop, Parse, InputVar [, Delimiters, OmitChars] { ... }
+            loop_parse_pattern = (
+                r'(?mi)^\s*Loop\s*,\s*Parse\s*,\s*(.*?)\s*(?:,\s*(.*?))?\s*(?:,\s*(.*?))?\s*\{'
+            )
+            is_loop_parse = re.match(loop_parse_pattern, current_line)
+            brace_next_line_parse = False
+            if not is_loop_parse:
+                is_loop_parse = re.match(loop_parse_pattern, f"{current_line} {next_line}")
+                brace_next_line_parse = bool(is_loop_parse)
+            if is_loop_parse:
+                source = is_loop_parse.group(1).strip()
+                delims = is_loop_parse.group(2)
+                omit   = is_loop_parse.group(3)
+                skip_until = self.cmd_loop_parse(
+                    line_count + brace_next_line_parse, source, delims, omit, _script
+                )
                 continue
 
             # GoSub, LabelName
@@ -2242,29 +2212,31 @@ class Playback(tk.Tk):
                     self.builtin_variables["msgbox_result"] = messagebox.askyesno(msgbox_title, msgbox_text)
                 else:
                     messagebox.showerror(msgbox_title, msgbox_text)
-            # File I/O
-            if processed_line.startswith("filedelete"):
-                arguments = [p.strip() for p in current_line.split(",")]
-                variable = arguments[1]
-                if "%" in variable:
-                    variable = self.handle_variable(variable)
-                os.remove(variable)
-            # IniRead, OutputVar, Filename, Section, Key, Default=ERROR
-            # IniWrite, Value, Filename, Section, Key
-            if processed_line.startswith("ini"):
-                self.cmd_ini(current_line, next_line)
             # FileSelectFile, selectedFile, 3,, Import Config, Config Files (*.json; *.ini)
             if processed_line.startswith("fileselectfile"):
                 arguments = [p.strip() for p in current_line.split(",")]
-                is_function_call = re.match(function_pattern, arguments[5])
+                # Pad so indexing is safe.
+                arguments += [""] * (7 - len(arguments))
+                out_var  = arguments[1]
+                options  = arguments[2].upper()
+                # arguments[3] is RootDir (unused here)
+                file_hint = arguments[4] or "Select a file"
+                file_type = arguments[5] or "All files (*.*)"
+                # Parse "Hint (*.ext)" filter if a function-call-like form was supplied.
+                is_function_call = re.match(function_pattern, file_type)
                 if is_function_call:
                     file_hint = is_function_call.group(1)
                     file_type = is_function_call.group(2)
+                filetypes = [(file_hint, file_type), ("All files", "*.*")]
+                is_save = "S" in options
+                if is_save:
+                    file = filedialog.asksaveasfilename(
+                        title=file_hint, filetypes=filetypes,
+                        defaultextension=file_type.lstrip("*") if "*" in file_type else "",
+                    )
                 else:
-                    file_hint = arguments[5]
-                    file_type = "*.txt"
-                file = filedialog.askopenfilename(title="Select a file", filetypes=[(file_hint, file_type), ("All files", "*.*")])
-                self.local_variables[arguments[1]] = file
+                    file = filedialog.askopenfilename(title=file_hint, filetypes=filetypes)
+                self.local_variables[out_var] = file
                 self.local_variables["ErrorLevel"] = 1 if not file else 0
             # GUI
             # GuiControl, Subcommand, Control, Value
@@ -2277,12 +2249,41 @@ class Playback(tk.Tk):
             # WinActivate, Window
             if processed_line.startswith("winactivate"):
                 self.cmd_winactivate(current_line)
-            # WinGetActiveTitle, Window
-            if processed_line.startswith("winactivate"):
-                self.cmd_wingetactivetitle(current_line)
+            # WinGetActiveTitle, OutputVar
+            if processed_line.startswith("wingetactivetitle"):
+                self.cmd_wingetactivetitle(current_line, line_count)
             # WinGetPos, OutX, OutY, OutWidth, OutHeight [, WinTitle]
             if processed_line.startswith("wingetpos"):
                 self.cmd_wingetpos(current_line)
+            # String Management
+            if processed_line.startswith("stringgetpos"):
+                self.cmd_stringgetpos(current_line, line_count)
+            if processed_line.startswith("stringreplace"):
+                self.cmd_stringreplace(current_line, line_count)
+            if processed_line.startswith("stringtrimright"):
+                self.cmd_stringtrimright(current_line, line_count)
+            if processed_line.startswith("stringlower"):
+                self.cmd_stringlower(current_line, line_count)
+            if processed_line.startswith("stringupper"):
+                self.cmd_stringupper(current_line, line_count)
+            # File Management
+            if processed_line.startswith("fileappend"):
+                self.cmd_fileappend(current_line, line_count)
+            if processed_line.startswith("filedelete"):
+                self.cmd_filedelete(current_line, line_count)
+            if processed_line.startswith("filecopy"):
+                self.cmd_filecopy(current_line, line_count)
+            if processed_line.startswith("filemove"):
+                self.cmd_filemove(current_line, line_count)
+            if processed_line.startswith("filecreatedir"):
+                self.cmd_filecreatedir(current_line, line_count)
+            # InputBox, OutputVar [, Title, Prompt, HIDE, Width, Height, ...]
+            if processed_line.startswith("inputbox"):
+                self._cmd_inputbox(current_line)
+            # IniRead, OutputVar, Filename, Section, Key, Default=ERROR
+            # IniWrite, Value, Filename, Section, Key
+            elif processed_line.startswith("ini"):
+                self.cmd_ini(current_line, next_line)
             # Keyboard / Mouse input
             if processed_line.startswith("send"):
                 self._cmd_send(current_line)
@@ -2307,15 +2308,6 @@ class Playback(tk.Tk):
                 self.cmd_pixelsearch(current_line)
             if processed_line.startswith("pixelgetcolor"):
                 self.cmd_pixelgetcolor(current_line)
-            # Overlay / ToolTip
-            if processed_line.startswith("tooltip"):
-                # ToolTip, Current Task: Beginning Alignment, %ToolTipX%, %ToolTip6%, 6
-                arguments = [p.strip() for p in current_line.split(",")]
-                try:
-                    self.status_overlay.set_line(self.handle_variable(arguments[1]), row=int(arguments[4])-4)
-                except Exception as e:
-                    pass
-
             # Timing / Debug
             if processed_line.startswith("sleep"):
                 error = self._cmd_sleep(current_line)
@@ -2338,6 +2330,82 @@ class Playback(tk.Tk):
             # ExitApp
             if processed_line.startswith("exitapp"):
                 self.destroy()
+    def _resolve_file_command_arg(self, value, line=0):
+        value = str(value).strip()
+        if "%" in value or (len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'"):
+            return self.handle_variable(value, line)
+
+        return value
+
+    def _resolve_file_command_path(self, value, line=0):
+        path = self._resolve_file_command_arg(value, line)
+        return str(path).replace("\\", os.sep)
+
+    def cmd_fileappend(self, line, line_count=0):
+        _, separator, raw_arguments = line.partition(",")
+        arguments = self.split_args(raw_arguments) if separator else []
+        if len(arguments) < 2 or len(arguments) > 3 or not arguments[1].strip():
+            self.local_variables["ErrorLevel"] = 1
+            return
+
+        text = self._resolve_file_command_arg(arguments[0], line_count)
+        path = self._resolve_file_command_path(arguments[1], line_count)
+        encoding = "utf-8"
+        if len(arguments) == 3 and arguments[2].strip():
+            encoding = self._resolve_file_command_arg(arguments[2], line_count).strip()
+            encoding = {
+                "UTF-8-RAW": "utf-8",
+                "UTF-16-RAW": "utf-16-le",
+            }.get(encoding.upper(), encoding)
+        text = str(text)
+        escapes = {
+            "n": "\n",
+            "r": "\r",
+            "t": "\t",
+            "b": "\b",
+            "v": "\v",
+            "a": "\a",
+            "f": "\f",
+            "`": "`",
+            '"': '"',
+        }
+        expanded_text = []
+        i = 0
+        while i < len(text):
+            if text[i] == "`" and i + 1 < len(text) and text[i + 1] in escapes:
+                expanded_text.append(escapes[text[i + 1]])
+                i += 2
+            else:
+                expanded_text.append(text[i])
+                i += 1
+        try:
+            with open(path, "a", encoding=encoding, newline="") as output_file:
+                output_file.write("".join(expanded_text))
+        except (OSError, LookupError, UnicodeError):
+            self.local_variables["ErrorLevel"] = 1
+        else:
+            self.local_variables["ErrorLevel"] = 0
+    def cmd_filedelete(self, line, line_count=0):
+        _, separator, raw_arguments = line.partition(",")
+        arguments = self.split_args(raw_arguments) if separator else []
+        if len(arguments) != 1 or not arguments[0].strip():
+            self.local_variables["ErrorLevel"] = 1
+            return
+
+        path = self._resolve_file_command_path(arguments[0], line_count)
+        has_wildcards = "*" in path or "?" in path
+        matches = glob.glob(path) if has_wildcards else ([path] if os.path.lexists(path) else [])
+        self.local_variables["ErrorLevel"] = 0
+        for match in matches:
+            if os.path.isdir(match) and not os.path.islink(match):
+                continue
+
+            try:
+                os.remove(match)
+            except FileNotFoundError:
+                continue
+
+            self.local_variables["ErrorLevel"] += 1
     def _cmd_directives(self, line):
         processed_line = line.replace("#", "")
         #SingleInstance
@@ -2644,6 +2712,76 @@ class Playback(tk.Tk):
             args.append(''.join(buf))
         return args
 
+    def _show_dialog(self, title, message, buttons=("OK",), default_button="OK", warn=True):
+        """
+        Show a modal Tkinter dialog from any thread and return the button pressed.
+
+        - title, message: strings shown in the dialog.
+        - buttons: tuple of button labels; the first one is the "primary" button.
+        - default_button: which button is bound to Return.
+        - warn: if True, prefix the message with a warning icon glyph.
+
+        Returns the label of the pressed button (or None if the dialog was closed
+        via the window manager without pressing a button).
+        """
+        result = {"value": None}
+        done = threading.Event()
+
+        def _show():
+            dialog = tk.Toplevel(self)
+            dialog.title(title)
+            dialog.resizable(False, False)
+            dialog.transient(self)
+            dialog.grab_set()
+
+            dialog.geometry(f"650x250")
+
+            body = tk.Frame(dialog)
+            body.pack(fill="both", expand=True, padx=14, pady=(12, 6))
+
+            if warn:
+                tk.Label(body, text="⚠", font=("Segoe UI Emoji", 18),
+                        fg="#d18b00").pack(side="left", padx=(0, 10), anchor="n")
+            tk.Label(body, text=message, justify="left", anchor="w",
+                    wraplength=max(240, 800 - 80)).pack(
+                side="left", fill="both", expand=True)
+
+            btn_row = tk.Frame(dialog)
+            btn_row.pack(fill="x", padx=14, pady=(4, 12))
+
+            def _make_handler(label):
+                def _handler(_event=None):
+                    result["value"] = label
+                    dialog.destroy()
+                return _handler
+
+            for label in reversed(buttons):
+                tk.Button(btn_row, text=label, width=12,
+                        command=_make_handler(label)).pack(side="right", padx=(6, 0))
+
+            # Enter triggers the default button, Escape closes without a choice.
+            for label in buttons:
+                if label == default_button:
+                    dialog.bind("<Return>", _make_handler(label))
+                    break
+            dialog.bind("<Escape>", lambda _e: dialog.destroy())
+            dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
+
+            dialog.wait_window()
+            done.set()
+
+        try:
+            if threading.current_thread() is threading.main_thread():
+                _show()
+            else:
+                self.after(0, _show)
+                done.wait()
+        except Exception:
+            traceback.print_exc()
+            return None
+
+        return result["value"]
+
     def build_builtin_functions(self):
         def LTrim(string, trim=" "):
             return string.lstrip(trim)
@@ -2870,7 +3008,7 @@ class Playback(tk.Tk):
                     "Include the DllCall you tried to use so we can prioritize the translation."
                 )
                 try:
-                    messagebox.showwarning("DllCall Not Supported", msg)
+                    self._show_dialog("DllCall Not Supported", msg, buttons=("OK",), warn=True)
                 except Exception:
                     print(msg)
                 # AHK-style failure
@@ -3037,6 +3175,37 @@ class Playback(tk.Tk):
             file_name = file_name.replace("\\", "/")
             return os.path.exists(file_name)
 
+        def RegExMatch(haystack, pattern, output_var=None, starting_pos=1):
+            """
+            AHK v1 RegExMatch(Haystack, NeedleRegEx [, OutputVar, StartingPos]).
+            Returns the 1-based position of the first match, or 0 if no match.
+            When OutputVar is given, stores the matched substring in it.
+            """
+            haystack = str(haystack)
+            pattern  = str(pattern)
+            try:
+                start = int(float(starting_pos)) - 1
+            except (TypeError, ValueError):
+                start = 0
+            if start < 0:
+                start = 0
+            try:
+                m = re.search(pattern, haystack[start:])
+            except re.error as e:
+                raise ValueError(f"RegExMatch: invalid pattern {pattern!r}: {e}")
+
+            if not m:
+                return 0
+
+            if output_var:
+                # Store the full matched substring.
+                try:
+                    self.local_variables[str(output_var).strip()] = m.group(0)
+                except Exception:
+                    pass
+
+            return start + m.start() + 1
+
         self.builtin_functions = {
             "A_TickCount": int(time.monotonic() * 1000),
             # Basic Functions
@@ -3059,6 +3228,7 @@ class Playback(tk.Tk):
             "Ord": lambda c: ord(str(c)[0]) if c else 0,
             "IsInteger": lambda v: (isinstance(v, int) or (isinstance(v, str) and v.isdigit())),
             "IsNumber": lambda v: (str(v).replace(".", "", 1).isdigit()),
+            "RegExMatch": RegExMatch,
             # Window Management
             "WinExist": WinExist,
             "GetKeyState": GetKeyState,
@@ -3214,7 +3384,17 @@ class Playback(tk.Tk):
             lexicographic and case-insensitive
         - truthiness: "" and 0 are false, everything else true
         """
-        s = "" if text is None else str(text).strip()
+        s = self._if_strip_parens("" if text is None else str(text).strip())
+        split = self._if_split_logical(s, ("||", "or"))
+        if split is not None:
+            left, right = split
+            return self.evaluate_condition(left, line) or self.evaluate_condition(right, line)
+
+        split = self._if_split_logical(s, ("&&", "and"))
+        if split is not None:
+            left, right = split
+            return self.evaluate_condition(left, line) and self.evaluate_condition(right, line)
+
         negate = False
         while True:
             before = s
@@ -3235,6 +3415,18 @@ class Playback(tk.Tk):
             if s == before:
                 break
 
+        split = self._if_split_logical(s, ("||", "or"))
+        if split is not None:
+            left, right = split
+            result = self.evaluate_condition(left, line) or self.evaluate_condition(right, line)
+            return (not result) if negate else result
+
+        split = self._if_split_logical(s, ("&&", "and"))
+        if split is not None:
+            left, right = split
+            result = self.evaluate_condition(left, line) and self.evaluate_condition(right, line)
+            return (not result) if negate else result
+
         # ---- 3. Try comparison ----
         split = self._if_split_comparison(s)
         if split is not None:
@@ -3249,6 +3441,54 @@ class Playback(tk.Tk):
         return (not result) if negate else result
 
     # ---- internal helpers used only by evaluate_condition ---------------------
+    def _if_split_logical(self, s, operators):
+        """Split at the first logical operator outside strings and parentheses."""
+        quote = None
+        depth = 0
+        i = 0
+        while i < len(s):
+            ch = s[i]
+            if quote:
+                if ch == quote:
+                    quote = None
+                i += 1
+                continue
+
+            if ch in "\"'":
+                quote = ch
+                i += 1
+                continue
+
+            if ch == "(":
+                depth += 1
+                i += 1
+                continue
+
+            if ch == ")":
+                depth -= 1
+                i += 1
+                continue
+
+            if depth == 0:
+                for operator in operators:
+                    if s[i:i + len(operator)].lower() != operator:
+                        continue
+
+                    if operator.isalpha():
+                        before = s[i - 1] if i > 0 else ""
+                        after_index = i + len(operator)
+                        after = s[after_index] if after_index < len(s) else ""
+                        if (before.isalnum() or before == "_") or (after.isalnum() or after == "_"):
+                            continue
+
+                    left = s[:i].strip()
+                    right = s[i + len(operator):].strip()
+                    if left and right:
+                        return left, right
+
+            i += 1
+        return None
+
     def _if_strip_parens(self, s):
         """Strip wrapping ( ... ) pairs that enclose the whole string."""
         while len(s) >= 2 and s.startswith("(") and s.endswith(")"):
@@ -3546,6 +3786,139 @@ class Playback(tk.Tk):
 
             return if_end
 
+    def _cmd_ifexist(self, line, negate=False):
+        """
+        IfExist, FileOrDir   /   IfNotExist, FileOrDir
+        Returns the line index of the `}` to skip to (like cmd_if), or -1 if the
+        condition is true and the body should run normally.
+        """
+        _, separator, raw_arguments = line.partition(",")
+        arguments = self.split_args(raw_arguments) if separator else []
+        if not arguments:
+            return -1
+
+        target = str(self.handle_variable(arguments[0])).strip()
+        target = target.replace("\\", os.sep)
+        exists = False
+        try:
+            if "*" in target or "?" in target:
+                exists = bool(glob.glob(target))
+            else:
+                exists = os.path.exists(target)
+        except OSError:
+            exists = False
+        if negate:
+            exists = not exists
+        return -1 if exists else self._skip_block(line)
+
+    def _skip_block(self, line_index):
+        """
+        Find the closing } of a `{ ... }` block that began on the given line.
+        Returns the line index of that `}`.
+        """
+        depth = 0
+        opened = False
+        for i in range(line_index, len(self.script)):
+            stripped = self.script[i].strip()
+            if stripped.startswith(";"):
+                continue
+
+            opens = stripped.count("{")
+            closes = stripped.count("}")
+            if opens:
+                opened = True
+            depth += opens - closes
+            if opened and depth <= 0:
+                return i
+
+        return len(self.script)
+
+    def cmd_filecopy(self, line, line_count=0):
+        """FileCopy, SourcePattern, DestPattern [, Overwrite]"""
+        _, separator, raw_arguments = line.partition(",")
+        arguments = self.split_args(raw_arguments) if separator else []
+        if len(arguments) < 2:
+            self.local_variables["ErrorLevel"] = 1
+            return
+
+        src = str(self.handle_variable(arguments[0])).replace("\\", os.sep)
+        dst = str(self.handle_variable(arguments[1])).replace("\\", os.sep)
+        overwrite = False
+        if len(arguments) >= 3:
+            ow = str(self.handle_variable(arguments[2])).strip().lower()
+            overwrite = ow not in ("", "0", "false")
+        # Wildcard source: copy every match.
+        sources = glob.glob(src) if ("*" in src or "?" in src) else [src]
+        if not sources:
+            self.local_variables["ErrorLevel"] = 1
+            return
+
+        dst_is_dir = dst.endswith(os.sep) or os.path.isdir(dst)
+        copied = 0
+        for s in sources:
+            try:
+                target = os.path.join(dst, os.path.basename(s)) if dst_is_dir else dst
+                if os.path.exists(target) and not overwrite:
+                    continue
+
+                os.makedirs(os.path.dirname(target) or ".", exist_ok=True)
+                shutil.copy2(s, target)
+                copied += 1
+            except OSError:
+                pass
+
+        self.local_variables["ErrorLevel"] = 0 if copied else 1
+    def cmd_filemove(self, line, line_count=0):
+        """FileMove, SourcePattern, DestPattern [, Overwrite]"""
+        _, separator, raw_arguments = line.partition(",")
+        arguments = self.split_args(raw_arguments) if separator else []
+        if len(arguments) < 2:
+            self.local_variables["ErrorLevel"] = 1
+            return
+
+        src = str(self.handle_variable(arguments[0])).replace("\\", os.sep)
+        dst = str(self.handle_variable(arguments[1])).replace("\\", os.sep)
+        overwrite = False
+        if len(arguments) >= 3:
+            ow = str(self.handle_variable(arguments[2])).strip().lower()
+            overwrite = ow not in ("", "0", "false")
+        sources = glob.glob(src) if ("*" in src or "?" in src) else [src]
+        if not sources:
+            self.local_variables["ErrorLevel"] = 1
+            return
+
+        dst_is_dir = dst.endswith(os.sep) or os.path.isdir(dst)
+        moved = 0
+        for s in sources:
+            try:
+                target = os.path.join(dst, os.path.basename(s)) if dst_is_dir else dst
+                if os.path.exists(target) and not overwrite:
+                    continue
+
+                os.makedirs(os.path.dirname(target) or ".", exist_ok=True)
+                # shutil.move handles cross-device moves where os.rename cannot.
+                if os.path.exists(target) and overwrite:
+                    os.remove(target)
+                shutil.move(s, target)
+                moved += 1
+            except OSError:
+                pass
+
+        self.local_variables["ErrorLevel"] = 0 if moved else 1
+    def cmd_filecreatedir(self, line, line_count=0):
+        """FileCreateDir, DirName"""
+        _, separator, raw_arguments = line.partition(",")
+        arguments = self.split_args(raw_arguments) if separator else []
+        if not arguments:
+            self.local_variables["ErrorLevel"] = 1
+            return
+
+        target = str(self.handle_variable(arguments[0])).replace("\\", os.sep)
+        try:
+            os.makedirs(target, exist_ok=True)
+            self.local_variables["ErrorLevel"] = 0
+        except OSError:
+            self.local_variables["ErrorLevel"] = 1
     def _flow_command(self, processed_line2):
         """
         Detect AHK flow commands: Break, Continue, Return.
@@ -3753,6 +4126,114 @@ class Playback(tk.Tk):
         else:
             self.local_variables.pop("A_Index", None)
         return loop_end
+
+    def cmd_loop_read(self, line_count, file_path, _script):
+        """
+        Loop, Read, FileName
+        Iterates the body (between the opening { and its matching }) once per
+        line in FileName. Sets A_LoopReadLine and A_Index.
+        Returns the line index of the closing brace so execute_script skips it.
+        """
+        file_path = str(self.handle_variable(file_path)).strip()
+        file_path = file_path.replace("\\", os.sep)
+        # Find the matching closing brace for the loop.
+        body_start, body_end = self._find_loop_body(line_count, _script)
+        if body_start is None:
+            return line_count
+
+        try:
+            with open(file_path, "r", encoding="utf-8-sig", errors="replace") as f:
+                lines = f.read().splitlines()
+        except OSError:
+            self.local_variables["ErrorLevel"] = 1
+            return body_end
+
+        for idx, raw in enumerate(lines, start=1):
+            self.local_variables["A_LoopReadLine"] = raw
+            self.local_variables["A_Index"] = idx
+            self.execute_script(body_start, body_end)
+            if self.flow in ("break",):
+                self.flow = None
+                break
+
+            if self.flow in ("continue",):
+                self.flow = None
+                continue
+
+        return body_end
+
+    def cmd_loop_parse(self, line_count, source, delimiters, omit_chars, _script):
+        """
+        Loop, Parse, InputVar [, Delimiters, OmitChars]
+        Iterates the body once per token of source split by delimiters.
+        Sets A_LoopField and A_Index.
+        """
+        source = str(self.handle_variable(source))
+        if delimiters is None or str(delimiters).strip() == "":
+            # AHK default: each character is its own field.
+            fields = list(source)
+        else:
+            delims = str(self.handle_variable(delimiters))
+            if delims == "`n":
+                delims = "\n"
+            elif delims == "`r":
+                delims = "\r"
+            elif delims == "`t":
+                delims = "\t"
+            # Split on any of the delimiter characters.
+            pattern = "[" + re.escape(delims) + "]"
+            fields = re.split(pattern, source)
+        omit = ""
+        if omit_chars:
+            omit = str(self.handle_variable(omit_chars))
+        body_start, body_end = self._find_loop_body(line_count, _script)
+        if body_start is None:
+            return line_count
+
+        idx = 0
+        for field in fields:
+            if omit:
+                field = field.strip(omit)
+                if field == "":
+                    continue
+
+            idx += 1
+            self.local_variables["A_LoopField"] = field
+            self.local_variables["A_Index"] = idx
+            self.execute_script(body_start, body_end)
+            if self.flow == "break":
+                self.flow = None
+                break
+
+            if self.flow == "continue":
+                self.flow = None
+                continue
+
+        return body_end
+
+    def _find_loop_body(self, open_line, _script):
+        """
+        Given the index of the `Loop ... {` line, return
+        (first_body_line, closing_brace_line). Returns (None, open_line) if the
+        body cannot be located.
+        """
+        depth = 1
+        body_start = None
+        for i in range(open_line + 1, len(_script)):
+            stripped = _script[i].strip()
+            # Count braces outside of strings/comments (best-effort).
+            if stripped.startswith(";"):
+                continue
+
+            opens = stripped.count("{")
+            closes = stripped.count("}")
+            if body_start is None and opens == 0 and closes == 0:
+                body_start = i
+            depth += opens - closes
+            if depth <= 0:
+                return (body_start if body_start is not None else open_line + 1), i
+
+        return None, open_line
 
     def cmd_gosub(self, line):
         try:
@@ -4408,6 +4889,189 @@ class Playback(tk.Tk):
             if "height" in info and info["height"] is not None:
                 place_kwargs["height"] = info["height"]
             widget.place(**place_kwargs)
+    def _cmd_inputbox(self, line):
+        """
+        InputBox, OutputVar [, Title, Prompt, HIDE, Width, Height, X, Y, Font, Timeout, Default]
+        Shows a modal Tkinter dialog with a text entry. The typed text is stored
+        in OutputVar. ErrorLevel is set to 1 if the user cancelled (or the dialog
+        was closed), 0 otherwise — matching AHK v1 semantics.
+        """
+        _, separator, raw_arguments = line.partition(",")
+        arguments = [p.strip() for p in (self.split_args(raw_arguments) if separator else [])]
+        # Pad to 12 so indexing is safe.
+        arguments += [""] * (12 - len(arguments))
+        output_var = arguments[0]
+        title      = arguments[1] or "InputBox"
+        prompt     = arguments[2] or ""
+        hide       = arguments[3]
+        width      = arguments[4]
+        height     = arguments[5]
+        default    = arguments[11]
+        # Resolve variables / escapes in user-visible strings
+        title  = str(self.handle_variable(title))
+        prompt = str(self.handle_variable(prompt)).replace("`n", "\n").replace("`r", "\r")
+        default = str(self.handle_variable(default))
+        try:
+            w = int(float(self.handle_variable(width))) if width else 0
+        except (TypeError, ValueError):
+            w = 0
+        try:
+            h = int(float(self.handle_variable(height))) if height else 0
+        except (TypeError, ValueError):
+            h = 0
+        # Build the dialog on the Tk main thread.
+        result = {"value": None, "cancelled": True}
+        done = threading.Event()
+        def _show_dialog():
+            dialog = tk.Toplevel(self)
+            dialog.title(title)
+            dialog.resizable(False, False)
+            dialog.transient(self)
+            dialog.grab_set()
+            # Geometry: use AHK defaults when width/height are 0.
+            dlg_w = w if w > 0 else 380
+            dlg_h = h if h > 0 else 140
+            try:
+                x = self.winfo_rootx() + (self.winfo_width()  - dlg_w) // 2
+                y = self.winfo_rooty() + (self.winfo_height() - dlg_h) // 2
+                dialog.geometry(f"{dlg_w}x{dlg_h}+{x}+{y}")
+            except Exception:
+                dialog.geometry(f"{dlg_w}x{dlg_h}")
+            tk.Label(dialog, text=prompt, justify="left", anchor="w",
+                    wraplength=max(200, dlg_w - 40)).pack(
+                fill="x", padx=12, pady=(10, 4))
+            entry = tk.Entry(dialog, show="*" if str(hide).strip() not in ("", "0") else "")
+            entry.insert(0, default)
+            entry.pack(fill="x", padx=12, pady=4)
+            entry.focus_set()
+            entry.select_range(0, tk.END)
+            btn_row = tk.Frame(dialog)
+            btn_row.pack(fill="x", padx=12, pady=(6, 10))
+            def _ok(_event=None):
+                result["value"] = entry.get()
+                result["cancelled"] = False
+                dialog.destroy()
+            def _cancel(_event=None):
+                result["value"] = default
+                result["cancelled"] = True
+                dialog.destroy()
+            tk.Button(btn_row, text="OK",     width=10, command=_ok).pack(side="right", padx=(6, 0))
+            tk.Button(btn_row, text="Cancel", width=10, command=_cancel).pack(side="right")
+            dialog.bind("<Return>", _ok)
+            dialog.bind("<Escape>", _cancel)
+            dialog.protocol("WM_DELETE_WINDOW", _cancel)
+            dialog.wait_window()
+            done.set()
+        # Tk is not thread-safe; schedule on the main thread if we're not on it.
+        try:
+            if threading.current_thread() is threading.main_thread():
+                _show_dialog()
+            else:
+                self.after(0, _show_dialog)
+                done.wait()
+        except Exception:
+            traceback.print_exc()
+            self.local_variables[output_var] = default
+            self.local_variables["ErrorLevel"] = 1
+            return
+
+        self.local_variables[output_var] = result["value"] if result["value"] is not None else default
+        self.local_variables["ErrorLevel"] = 1 if result["cancelled"] else 0
+    def cmd_stringgetpos(self, line, line_count=0):
+        """StringGetPos, OutputVar, InputVar, SearchText [, L|R, Offset]"""
+        _, separator, raw_arguments = line.partition(",")
+        arguments = self.split_args(raw_arguments) if separator else []
+        if len(arguments) < 3:
+            self.local_variables["ErrorLevel"] = 1
+            return
+
+        out_var  = arguments[0].strip()
+        text     = str(self.handle_variable(arguments[1]))
+        needle   = str(self.handle_variable(arguments[2]))
+        direction = "L"
+        offset = 0
+        if len(arguments) >= 4 and arguments[3].strip():
+            direction = str(self.handle_variable(arguments[3])).strip().upper() or "L"
+        if len(arguments) >= 5 and arguments[4].strip():
+            try:
+                offset = int(float(self.handle_variable(arguments[4])))
+            except (TypeError, ValueError):
+                offset = 0
+        if direction.startswith("R"):
+            # Search from the right; offset counts from the right end.
+            if offset > 0:
+                end = len(text) - offset
+                idx = text.rfind(needle, 0, end)
+            else:
+                idx = text.rfind(needle)
+        else:
+            start = max(0, offset)
+            idx = text.find(needle, start)
+        if idx == -1:
+            self.local_variables[out_var] = -1
+            self.local_variables["ErrorLevel"] = 1
+        else:
+            self.local_variables[out_var] = idx
+            self.local_variables["ErrorLevel"] = 0
+    def cmd_stringreplace(self, line, line_count=0):
+        """StringReplace, OutputVar, InputVar, SearchText [, ReplaceText, All]"""
+        _, separator, raw_arguments = line.partition(",")
+        arguments = self.split_args(raw_arguments) if separator else []
+        if len(arguments) < 3:
+            self.local_variables["ErrorLevel"] = 1
+            return
+
+        out_var  = arguments[0].strip()
+        text     = str(self.handle_variable(arguments[1]))
+        search   = str(self.handle_variable(arguments[2]))
+        replace  = str(self.handle_variable(arguments[3])) if len(arguments) >= 4 and arguments[3].strip() else ""
+        mode     = str(self.handle_variable(arguments[4])).strip().lower() if len(arguments) >= 5 else ""
+        if mode == "all":
+            new_text = text.replace(search, replace)
+        else:
+            new_text = text.replace(search, replace, 1)
+        self.local_variables[out_var] = new_text
+        self.local_variables["ErrorLevel"] = 0 if new_text != text else 1
+    def cmd_stringtrimright(self, line, line_count=0):
+        """StringTrimRight, OutputVar, InputVar, Count"""
+        _, separator, raw_arguments = line.partition(",")
+        arguments = self.split_args(raw_arguments) if separator else []
+        if len(arguments) < 3:
+            self.local_variables["ErrorLevel"] = 1
+            return
+
+        out_var = arguments[0].strip()
+        text    = str(self.handle_variable(arguments[1]))
+        try:
+            count = int(float(self.handle_variable(arguments[2])))
+        except (TypeError, ValueError):
+            count = 0
+        self.local_variables[out_var] = text[:-count] if count > 0 else text
+        self.local_variables["ErrorLevel"] = 0
+    def cmd_stringlower(self, line, line_count=0):
+        """StringLower, OutputVar, InputVar [, T]"""
+        _, separator, raw_arguments = line.partition(",")
+        arguments = self.split_args(raw_arguments) if separator else []
+        if len(arguments) < 2:
+            self.local_variables["ErrorLevel"] = 1
+            return
+
+        out_var = arguments[0].strip()
+        text    = str(self.handle_variable(arguments[1]))
+        self.local_variables[out_var] = text.lower()
+        self.local_variables["ErrorLevel"] = 0
+    def cmd_stringupper(self, line, line_count=0):
+        """StringUpper, OutputVar, InputVar [, T]"""
+        _, separator, raw_arguments = line.partition(",")
+        arguments = self.split_args(raw_arguments) if separator else []
+        if len(arguments) < 2:
+            self.local_variables["ErrorLevel"] = 1
+            return
+
+        out_var = arguments[0].strip()
+        text    = str(self.handle_variable(arguments[1]))
+        self.local_variables[out_var] = text.upper()
+        self.local_variables["ErrorLevel"] = 0
     def refresh_windows(self):
         """
         Rebuild the window cache. active_windows stays owner -> title.
@@ -4624,9 +5288,65 @@ class Playback(tk.Tk):
         """AHK-compatible WinExist. Returns True if a matching window is found."""
         return self._find_window(criteria) is not None
 
-    def cmd_wingetactivetitle(self):
-        raise NotImplementedError("WinGetActiveTitle is not implemented")
+    def cmd_wingetactivetitle(self, line, line_count=0):
+        """
+        WinGetActiveTitle, OutputVar
+        Stores the title of the active (foreground) window in OutputVar.
+        Also sets ErrorLevel to 0 on success and 1 if no title could be obtained.
+        Platform support:
+        - Windows: GetForegroundWindow + GetWindowTextW
+        - macOS:   NSWorkspace frontmostApplication -> localizedName
+        - Linux:   Xlib _NET_ACTIVE_WINDOW -> _NET_WM_NAME
+        """
+        _, separator, raw_arguments = line.partition(",")
+        arguments = self.split_args(raw_arguments) if separator else []
+        if not arguments or not arguments[0].strip():
+            self.local_variables["ErrorLevel"] = 1
+            return
 
+        output_var = arguments[0].strip()
+        title = ""
+        try:
+            if sys.platform == "win32":
+                # Foreground window -> window text
+                fg_hwnd = user32.GetForegroundWindow()
+                if fg_hwnd:
+                    length = user32.GetWindowTextLengthW(fg_hwnd)
+                    if length > 0:
+                        buf = ctypes.create_unicode_buffer(length + 1)
+                        user32.GetWindowTextW(fg_hwnd, buf, length + 1)
+                        title = buf.value
+            elif sys.platform == "darwin":
+                # Frontmost app's localized name
+                ws = AppKit.NSWorkspace.sharedWorkspace()
+                app = ws.frontmostApplication()
+                if app is not None:
+                    name = app.localizedName()
+                    title = str(name) if name is not None else ""
+            elif sys.platform.startswith("linux"):
+                d = _get_xdisplay()
+                root = d.screen().root
+                NET_ACTIVE_WINDOW = d.intern_atom("_NET_ACTIVE_WINDOW")
+                NET_WM_NAME = d.intern_atom("_NET_WM_NAME")
+                UTF8_STRING = d.intern_atom("UTF8_STRING")
+                active = root.get_full_property(NET_ACTIVE_WINDOW, X.AnyPropertyType)
+                if active and active.value:
+                    win_id = active.value[0]
+                    win = d.create_resource_object("window", win_id)
+                    name_prop = win.get_full_property(NET_WM_NAME, UTF8_STRING)
+                    if name_prop and name_prop.value:
+                        raw = name_prop.value
+                        title = raw.decode("utf-8", errors="replace") if isinstance(raw, (bytes, bytearray)) else str(raw)
+                    else:
+                        # Fallback to WM_NAME
+                        wm_name = win.get_wm_name()
+                        if wm_name:
+                            title = wm_name
+        except Exception:
+            # Never crash the macro over a title lookup failure.
+            title = ""
+        self.local_variables[output_var] = title
+        self.local_variables["ErrorLevel"] = 0 if title else 1
     def cmd_winactivate(self, action):
         """
         WinActivate [, WinTitle]
@@ -5746,6 +6466,5 @@ if __name__ == "__main__":
     if open_mode == "Main Menu":
         app = MainGUI()
         app.mainloop()
-
     elif open_mode == "Playback":
         playback = Playback(playback_path)
